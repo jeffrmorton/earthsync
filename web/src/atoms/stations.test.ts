@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStore } from 'jotai';
-import { stationsAtom, updateStationAtom, activeStationsAtom, stationCountAtom } from './stations';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StationMeta } from '@/types/station';
+import { activeStationsAtom, stationCountAtom, stationsAtom, updateStationAtom } from './stations';
 
 function makeStation(id: string, lastUpdate: number): StationMeta {
   return {

@@ -1,3 +1,6 @@
+import { FlagChip } from '@/components/ui/FlagChip';
+import { chiSquaredQuality, TONE_TEXT_CLASS } from '@/lib/quality-tones';
+
 interface QualityPanelProps {
   noiseFloor: { median: number; std: number } | null;
   qualityFlags: string[];
@@ -21,48 +24,41 @@ export function QualityPanel({
 }: QualityPanelProps) {
   return (
     <div className="space-y-3 text-sm" data-testid="quality-panel">
-      <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
-        Quality
-      </h3>
-
       <div className="space-y-1">
         <div className="flex justify-between">
-          <span className="text-text-muted">Peaks</span>
-          <span className="text-text-primary font-mono">{peakCount}</span>
+          <span className="text-text-secondary">Peaks</span>
+          <span className="font-mono tabular-nums text-text-primary">{peakCount}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-text-muted">Sample Rate</span>
-          <span className="text-text-primary font-mono">{sampleRateHz} Hz</span>
+          <span className="text-text-secondary">Sample Rate</span>
+          <span className="font-mono tabular-nums text-text-primary">{sampleRateHz} Hz</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-text-muted">Calibration</span>
-          <span
-            className={
-              calibrationStatus === 'calibrated' ? 'text-accent-green' : 'text-accent-yellow'
-            }
-          >
+          <span className="text-text-secondary">Calibration</span>
+          <span className={calibrationStatus === 'calibrated' ? 'text-success' : 'text-warning'}>
             {calibrationStatus}
           </span>
         </div>
         <div className="flex justify-between">
-          <span className="text-text-muted">Algorithm</span>
-          <span className="text-text-primary font-mono">{algorithmVersion}</span>
+          <span className="text-text-secondary">Algorithm</span>
+          <span className="font-mono tabular-nums text-text-primary">{algorithmVersion}</span>
         </div>
         {lorentzianConverged !== undefined && (
           <div className="flex justify-between" data-testid="lorentzian-status">
-            <span className="text-text-muted">Lorentzian Fit</span>
-            <span className={lorentzianConverged ? 'text-accent-green' : 'text-accent-red'}>
+            <span className="text-text-secondary">Lorentzian Fit</span>
+            <span className={lorentzianConverged ? 'text-success' : 'text-danger'}>
               {lorentzianConverged ? 'Converged' : 'Failed'}
             </span>
           </div>
         )}
         {chiSquared != null && (
           <div className="flex justify-between" data-testid="chi-squared">
-            <span className="text-text-muted">Chi²/dof</span>
+            <span className="text-text-secondary">Chi²/dof</span>
             <span
-              className={`font-mono ${chiSquared < 2 ? 'text-accent-green' : chiSquared < 5 ? 'text-accent-yellow' : 'text-accent-red'}`}
+              className={`font-mono tabular-nums ${TONE_TEXT_CLASS[chiSquaredQuality(chiSquared)]}`}
             >
               {chiSquared.toFixed(2)}
+              <span className="sr-only"> ({chiSquaredQuality(chiSquared)} fit)</span>
             </span>
           </div>
         )}
@@ -70,35 +66,38 @@ export function QualityPanel({
 
       {noiseFloor && (
         <div className="space-y-1">
-          <h4 className="text-xs text-text-muted">Noise Floor</h4>
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+            Noise Floor
+          </h3>
           <div className="flex justify-between">
-            <span className="text-text-muted">Median</span>
-            <span className="font-mono text-text-primary">{noiseFloor.median.toExponential(2)}</span>
+            <span className="text-text-secondary">Median</span>
+            <span className="font-mono tabular-nums text-text-primary">
+              {noiseFloor.median.toExponential(2)}
+            </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-text-muted">Std</span>
-            <span className="font-mono text-text-primary">{noiseFloor.std.toExponential(2)}</span>
+            <span className="text-text-secondary">Std</span>
+            <span className="font-mono tabular-nums text-text-primary">
+              {noiseFloor.std.toExponential(2)}
+            </span>
           </div>
         </div>
       )}
 
       {qualityFlags.length > 0 && (
         <div className="space-y-1">
-          <h4 className="text-xs text-text-muted">Flags</h4>
-          {qualityFlags.map((flag) => (
-            <span
-              key={flag}
-              className="inline-block px-2 py-0.5 mr-1 text-xs rounded bg-accent-red/20 text-accent-red"
-            >
-              {flag}
-            </span>
-          ))}
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+            Flags
+          </h3>
+          <div className="flex flex-wrap gap-1">
+            {qualityFlags.map((flag) => (
+              <FlagChip key={flag} flag={flag} />
+            ))}
+          </div>
         </div>
       )}
 
-      {qualityFlags.length === 0 && (
-        <div className="text-accent-green text-xs">No quality issues</div>
-      )}
+      {qualityFlags.length === 0 && <div className="text-xs text-success">No quality issues</div>}
     </div>
   );
 }

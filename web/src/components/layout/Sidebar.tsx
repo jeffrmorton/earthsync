@@ -1,44 +1,97 @@
-interface SidebarProps {
-  stations: Array<{ id: string; location: { lat: number; lon: number } }>;
-  selectedStation: string | null;
-  onSelectStation: (id: string | null) => void;
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FOCUS_RING } from '@/components/ui/focus-ring';
+import { isStationActive, StatusDot } from '@/components/ui/StatusDot';
+
+export type Page = 'signals' | 'stations' | 'settings';
+
+const PAGES: { id: Page; label: string; icon: string }[] = [
+  { id: 'signals', label: 'Signals', icon: '~' },
+  { id: 'stations', label: 'Stations', icon: '@' },
+  { id: 'settings', label: 'Settings', icon: '#' },
+];
+
+interface SidebarStation {
+  id: string;
+  lastUpdate: number;
 }
 
+interface SidebarProps {
+  currentPage: Page;
+  onSelectPage: (page: Page) => void;
+  stations: SidebarStation[];
+  selectedStation: string | null;
+  onSelectStation: (id: string) => void;
+  /** Ticked clock so liveness dots decay without inbound traffic. */
+  now: number;
+}
+
+/** The single sidebar implementation: primary nav + live station list. */
 export function Sidebar({
+  currentPage,
+  onSelectPage,
   stations,
   selectedStation,
   onSelectStation,
+  now,
 }: SidebarProps) {
   return (
-    <aside
-      className="w-64 bg-bg-secondary border-r border-border p-4 space-y-4"
+    <nav
+      aria-label="Primary"
+      className="flex w-48 flex-col border-r border-border bg-bg-secondary"
       data-testid="sidebar"
     >
-      <h2 className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
-        Stations
-      </h2>
-      <div className="space-y-1">
-        <button
-          onClick={() => onSelectStation(null)}
-          className={`w-full text-left px-3 py-2 rounded text-sm ${!selectedStation ? 'bg-bg-hover text-text-primary' : 'text-text-secondary hover:bg-bg-hover'}`}
-          data-testid="station-all"
-        >
-          All Stations
-        </button>
-        {stations.map((s) => (
+      <div className="space-y-1 p-3">
+        {PAGES.map((page) => (
           <button
-            key={s.id}
-            onClick={() => onSelectStation(s.id)}
-            className={`w-full text-left px-3 py-2 rounded text-sm ${selectedStation === s.id ? 'bg-bg-hover text-text-primary' : 'text-text-secondary hover:bg-bg-hover'}`}
-            data-testid={`station-${s.id}`}
+            type="button"
+            key={page.id}
+            onClick={() => onSelectPage(page.id)}
+            aria-current={currentPage === page.id ? 'page' : undefined}
+            className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors ${FOCUS_RING} ${
+              currentPage === page.id
+                ? 'bg-accent/15 text-text-primary'
+                : 'text-text-secondary hover:bg-bg-raised hover:text-text-primary'
+            }`}
           >
-            {s.id}
-            <span className="text-xs text-text-muted ml-2">
-              {s.location.lat.toFixed(1)}, {s.location.lon.toFixed(1)}
+            <span aria-hidden="true" className="font-mono text-accent-bright">
+              {page.icon}
             </span>
+            {page.label}
           </button>
         ))}
       </div>
-    </aside>
+
+      <div className="mt-4 flex-1 overflow-y-auto px-3 pb-3">
+        <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+          Active Stations
+        </h2>
+        <div className="space-y-0.5">
+          {stations.map((s) => (
+            <button
+              type="button"
+              key={s.id}
+              onClick={() => onSelectStation(s.id)}
+              aria-pressed={selectedStation === s.id}
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ${FOCUS_RING} ${
+                selectedStation === s.id
+                  ? 'bg-bg-raised text-text-primary'
+                  : 'text-text-secondary hover:bg-bg-raised'
+              }`}
+            >
+              <StatusDot active={isStationActive(s.lastUpdate, now)} size="sm" />
+              <span className="font-mono">{s.id}</span>
+            </button>
+          ))}
+          {stations.length === 0 && (
+            <EmptyState
+              data-testid="sidebar-empty"
+              label="Waiting for data..."
+              hint="Stations appear when they report"
+              className="p-2"
+            />
+          )}
+        </div>
+      </div>
+    </nav>
   );
 }

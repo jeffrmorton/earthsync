@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { WSClient } from './ws-client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WSPayload } from '@/types/websocket';
+import { WSClient } from './ws-client';
 
 // Mock WebSocket
 class MockWebSocket {
@@ -188,13 +188,9 @@ describe('WSClient', () => {
       const importKeySpy = vi.spyOn(crypto.subtle, 'importKey').mockResolvedValueOnce(mockKey);
       const hexKey = '00'.repeat(32); // 256-bit key
       await client.setEncryptionKey(hexKey);
-      expect(importKeySpy).toHaveBeenCalledWith(
-        'raw',
-        expect.any(Uint8Array),
-        'AES-GCM',
-        false,
-        ['decrypt'],
-      );
+      expect(importKeySpy).toHaveBeenCalledWith('raw', expect.any(Uint8Array), 'AES-GCM', false, [
+        'decrypt',
+      ]);
       importKeySpy.mockRestore();
     });
 

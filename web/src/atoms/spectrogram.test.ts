@@ -1,10 +1,10 @@
-import { describe, it, expect } from 'vitest';
 import { createStore } from 'jotai';
+import { describe, expect, it } from 'vitest';
 import {
-  spectrogramDataAtom,
   addSpectrogramRowAtom,
-  selectedStationAtom,
   selectedSpectrogramAtom,
+  selectedStationAtom,
+  spectrogramDataAtom,
 } from './spectrogram';
 
 describe('spectrogram atoms', () => {

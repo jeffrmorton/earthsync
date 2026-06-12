@@ -1,37 +1,26 @@
-import { describe, it, expect } from 'vitest';
-import { viridisColor, valueToColor } from './colormap';
+import { describe, expect, it } from 'vitest';
 import type { RGB } from './colormap';
+import { valueToColor, viridisColor } from './colormap';
 
 describe('viridisColor', () => {
-  it('returns dark color at t=0', () => {
-    const [r, g, b] = viridisColor(0);
-    expect(r).toBe(0);
-    expect(g).toBe(0);
-    expect(b).toBe(100);
+  it('returns the viridis dark-purple anchor at t=0', () => {
+    expect(viridisColor(0)).toEqual([68, 1, 84]);
   });
 
-  it('returns mid-range color at t=0.5', () => {
-    const [r, g, b] = viridisColor(0.5);
-    expect(r).toBe(80);
-    expect(g).toBe(94);
-    expect(b).toBe(200);
+  it('returns the viridis teal anchor at t=0.5', () => {
+    expect(viridisColor(0.5)).toEqual([33, 145, 140]);
   });
 
-  it('returns bright color at t=1', () => {
-    const [r, g, b] = viridisColor(1);
-    expect(r).toBe(255);
-    expect(g).toBe(255);
-    expect(b).toBe(0);
+  it('returns the viridis yellow anchor at t=1', () => {
+    expect(viridisColor(1)).toEqual([253, 231, 37]);
   });
 
   it('clamps values below 0', () => {
-    const result = viridisColor(-0.5);
-    expect(result).toEqual(viridisColor(0));
+    expect(viridisColor(-0.5)).toEqual(viridisColor(0));
   });
 
   it('clamps values above 1', () => {
-    const result = viridisColor(1.5);
-    expect(result).toEqual(viridisColor(1));
+    expect(viridisColor(1.5)).toEqual(viridisColor(1));
   });
 
   it('returns integer RGB values', () => {
@@ -41,9 +30,9 @@ describe('viridisColor', () => {
     expect(Number.isInteger(b)).toBe(true);
   });
 
-  it('keeps all channels in 0-255 range', () => {
-    for (const t of [0, 0.1, 0.25, 0.3, 0.5, 0.75, 1]) {
-      const [r, g, b] = viridisColor(t);
+  it('keeps all channels in 0-255 range across the ramp', () => {
+    for (let i = 0; i <= 100; i++) {
+      const [r, g, b] = viridisColor(i / 100);
       expect(r).toBeGreaterThanOrEqual(0);
       expect(r).toBeLessThanOrEqual(255);
       expect(g).toBeGreaterThanOrEqual(0);
@@ -53,37 +42,37 @@ describe('viridisColor', () => {
     }
   });
 
-  it('handles the 0.3 boundary for green channel', () => {
-    const [, g] = viridisColor(0.3);
-    expect(g).toBe(30);
+  it('is monotonically increasing in luminance (perceptual ordering)', () => {
+    // Viridis is designed so brightness increases with t.
+    let prev = -1;
+    for (let i = 0; i <= 255; i += 5) {
+      const [r, g, b] = viridisColor(i / 255);
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      expect(luma).toBeGreaterThan(prev);
+      prev = luma;
+    }
   });
 });
 
 describe('valueToColor', () => {
   it('maps min value to t=0 color', () => {
-    const result = valueToColor(0, 0, 100);
-    expect(result).toEqual(viridisColor(0));
+    expect(valueToColor(0, 0, 100)).toEqual(viridisColor(0));
   });
 
   it('maps max value to t=1 color', () => {
-    const result = valueToColor(100, 0, 100);
-    expect(result).toEqual(viridisColor(1));
+    expect(valueToColor(100, 0, 100)).toEqual(viridisColor(1));
   });
 
   it('maps mid value to t=0.5 color', () => {
-    const result = valueToColor(50, 0, 100);
-    expect(result).toEqual(viridisColor(0.5));
+    expect(valueToColor(50, 0, 100)).toEqual(viridisColor(0.5));
   });
 
   it('handles equal min and max (division by zero guard)', () => {
-    const result = valueToColor(5, 5, 5);
-    // range becomes 1, so t = (5-5)/1 = 0
-    expect(result).toEqual(viridisColor(0));
+    expect(valueToColor(5, 5, 5)).toEqual(viridisColor(0));
   });
 
   it('handles negative ranges', () => {
-    const result = valueToColor(-50, -100, 0);
-    expect(result).toEqual(viridisColor(0.5));
+    expect(valueToColor(-50, -100, 0)).toEqual(viridisColor(0.5));
   });
 
   it('returns valid RGB type', () => {

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from './use-auth';
 
 const mockFetch = vi.fn();
@@ -38,9 +38,7 @@ describe('useAuth', () => {
 
   describe('login', () => {
     it('sets token and username on success', async () => {
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({ token: 'jwt-123', expiresIn: 3600 }),
-      );
+      mockFetch.mockResolvedValueOnce(jsonResponse({ token: 'jwt-123', expiresIn: 3600 }));
       const { result } = renderHook(() => useAuth());
 
       let success: boolean;
@@ -93,9 +91,7 @@ describe('useAuth', () => {
       expect(result.current.error).not.toBeNull();
 
       // Second: succeed
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({ token: 'jwt-456', expiresIn: 3600 }),
-      );
+      mockFetch.mockResolvedValueOnce(jsonResponse({ token: 'jwt-456', expiresIn: 3600 }));
       await act(async () => {
         await result.current.login('alice', 'correct');
       });
@@ -147,9 +143,7 @@ describe('useAuth', () => {
 
   describe('logout', () => {
     it('clears token and username', async () => {
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({ token: 'jwt-123', expiresIn: 3600 }),
-      );
+      mockFetch.mockResolvedValueOnce(jsonResponse({ token: 'jwt-123', expiresIn: 3600 }));
       const { result } = renderHook(() => useAuth());
 
       await act(async () => {

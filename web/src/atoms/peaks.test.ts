@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
 import { createStore } from 'jotai';
-import { peakDataAtom, updatePeaksAtom, selectedPeaksAtom } from './peaks';
-import { selectedStationAtom } from './spectrogram';
+import { describe, expect, it } from 'vitest';
 import type { TrackedPeak } from '@/types/websocket';
+import { peakDataAtom, selectedPeaksAtom, updatePeaksAtom } from './peaks';
+import { selectedStationAtom } from './spectrogram';
 
 const makePeak = (freq: number): TrackedPeak => ({
   freq,
