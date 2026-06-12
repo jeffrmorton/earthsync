@@ -117,6 +117,27 @@ class IngestRequest(BaseModel):
     metadata: dict | None = None
 
 
+class CalibrationData(BaseModel):
+    """Per-station calibration payload.
+
+    A transfer-function / gain-offset calibration record. Fields are optional so
+    stations can submit partial calibrations, but the whole payload is bounded
+    (``extra`` keys rejected; arrays length-capped) so a malicious station cannot
+    push an unbounded JSON blob into the calibration store.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    gain: float | None = None
+    offset: float | None = None
+    noise_floor_uv: float | None = None
+    transfer_function: list[float] | None = Field(default=None, max_length=4096)
+    frequencies_hz: list[float] | None = Field(default=None, max_length=4096)
+    sensor_type: str | None = Field(default=None, max_length=128)
+    last_calibrated: str | None = Field(default=None, max_length=64)
+    notes: str | None = Field(default=None, max_length=1024)
+
+
 class RegisterRequest(BaseModel):
     """User registration request."""
 

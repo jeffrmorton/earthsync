@@ -38,3 +38,12 @@ def test_known_default_db_password_rejected():
 def test_short_secret_rejected():
     with pytest.raises(RuntimeError, match="at least 32 bytes"):
         validate_production_secrets(_settings(jwt_secret="tooshort"))
+
+
+def test_station_api_keys_defaults_empty():
+    assert _settings().station_api_keys == {}
+
+
+def test_station_api_keys_round_trip():
+    s = _settings(station_api_keys={"det-A": "key-a", "det-B": "key-b"})
+    assert s.station_api_keys == {"det-A": "key-a", "det-B": "key-b"}

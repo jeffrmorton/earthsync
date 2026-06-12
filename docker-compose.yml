@@ -52,6 +52,11 @@ services:
       EARTHSYNC_PORT: 3000
       EARTHSYNC_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       EARTHSYNC_API_INGEST_KEY: ${API_INGEST_KEY:?API_INGEST_KEY must be set}
+      # Optional per-station ingest keys as a JSON object, e.g.
+      # STATION_API_KEYS='{"det-001":"<key>","det-002":"<key>"}'. When set, a
+      # station authenticating with its own key may only ingest/calibrate itself;
+      # the shared API_INGEST_KEY remains a station-unbound migration fallback.
+      EARTHSYNC_STATION_API_KEYS: ${STATION_API_KEYS:-{}}
       EARTHSYNC_REDIS_HOST: redis
       EARTHSYNC_REDIS_PORT: 6379
       EARTHSYNC_REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}

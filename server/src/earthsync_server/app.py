@@ -30,6 +30,7 @@ from earthsync_server.models import DetectedPeak
 from earthsync_server.routes import register_routes
 from earthsync_server.services.archiver import Archiver
 from earthsync_server.services.cross_validator import CrossValidator
+from earthsync_server.services.qburst_correlator import QBurstCorrelator
 from earthsync_server.services.stream_processor import StreamProcessor
 
 logger = structlog.get_logger()
@@ -37,6 +38,25 @@ logger = structlog.get_logger()
 # Per-client send timeout: a stalled WebSocket peer is treated as dead so it
 # cannot block the broadcast loop for every other client.
 _WS_SEND_TIMEOUT_S = 5.0
+
+# Subprotocol marker for JWT auth over the WebSocket handshake. Clients connect
+# with subprotocols ``["authorization", "<JWT>"]``; the token immediately follows
+# the marker. Carrying the token here (rather than in ``?token=``) keeps it out
+# of proxy/access logs.
+_WS_AUTH_SUBPROTOCOL = "authorization"
+
+
+def _ws_token_from_subprotocols(subprotocols: list[str]) -> str | None:
+    """Extract a JWT from the requested WebSocket subprotocols.
+
+    Returns the value immediately following the ``authorization`` marker, or
+    ``None`` if the marker is absent or has no following token.
+    """
+    if _WS_AUTH_SUBPROTOCOL in subprotocols:
+        idx = subprotocols.index(_WS_AUTH_SUBPROTOCOL)
+        if idx + 1 < len(subprotocols):
+            return subprotocols[idx + 1]
+    return None
 
 
 def _message_timestamp_ms(message: dict) -> int:
@@ -96,8 +116,11 @@ async def lifespan(app: FastAPI):  # noqa: PLR0915
         )
         logger.info("consumer_group_created", group="earthsync_group")
 
-    # Start stream consumer background task
-    processor = StreamProcessor(settings)
+    # Start stream consumer background task. The Q-burst correlator accumulates
+    # per-station transient detections (StreamProcessor step 3b) so the periodic
+    # correlation task below can surface inter-station global events.
+    correlator = QBurstCorrelator()
+    processor = StreamProcessor(settings, correlator=correlator)
 
     async def consume_stream():
         while True:
@@ -225,8 +248,30 @@ async def lifespan(app: FastAPI):  # noqa: PLR0915
             except Exception:
                 logger.exception("cross_validator_error")
 
+    async def run_qburst_correlator():
+        while True:
+            try:
+                await asyncio.sleep(settings.qburst_correlation_interval_s)
+                # Correlate accumulated per-station Q-burst detections into
+                # global events, persist each, then clear the correlator buffer
+                # so its memory stays bounded.
+                events = correlator.check_global_events()
+                for event in events:
+                    await app.state.store.store_global_qburst(event)
+                    logger.info(
+                        "global_qburst_detected",
+                        num_stations=event["num_stations"],
+                        station_ids=event["station_ids"],
+                    )
+                correlator.clear_buffer()
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                logger.exception("qburst_correlator_error")
+
     archiver_task = asyncio.create_task(run_archiver())
     cross_validator_task = asyncio.create_task(run_cross_validator())
+    qburst_correlator_task = asyncio.create_task(run_qburst_correlator())
     logger.info("background_services_started")
 
     yield
@@ -235,12 +280,15 @@ async def lifespan(app: FastAPI):  # noqa: PLR0915
     task.cancel()
     archiver_task.cancel()
     cross_validator_task.cancel()
+    qburst_correlator_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
     with contextlib.suppress(asyncio.CancelledError):
         await archiver_task
     with contextlib.suppress(asyncio.CancelledError):
         await cross_validator_task
+    with contextlib.suppress(asyncio.CancelledError):
+        await qburst_correlator_task
     await redis_client.aclose()
     await close_pool(pool)
     logger.info("shutdown_complete")
@@ -273,8 +321,17 @@ def create_app() -> FastAPI:
 
     @app.websocket("/ws/data")
     async def ws_data(websocket: WebSocket):
-        # Optional auth: check query param ?token=<JWT>
-        token = websocket.query_params.get("token")
+        # Optional auth. Preferred: the JWT is carried in the
+        # ``Sec-WebSocket-Protocol`` header as ``authorization, <JWT>`` (proxies
+        # do not log headers, unlike the query string). Deprecated fallback: the
+        # ``?token=<JWT>`` query param (nginx scrubs it from access logs). No
+        # token at all is allowed -- the data is public.
+        accept_subprotocol: str | None = None
+        token = _ws_token_from_subprotocols(websocket.scope.get("subprotocols", []))
+        if token is not None:
+            accept_subprotocol = _WS_AUTH_SUBPROTOCOL
+        else:
+            token = websocket.query_params.get("token")
         if token:
             try:
                 settings = get_settings()
@@ -287,8 +344,9 @@ def create_app() -> FastAPI:
             await websocket.close(code=1013, reason="Server at capacity")
             logger.warning("ws_capacity_reached", total=len(app.state.ws_clients))
             return
-        # If no token provided, allow anonymous (backward compatible)
-        await websocket.accept()
+        # If no token provided, allow anonymous (backward compatible). Echo the
+        # negotiated subprotocol so subprotocol-auth clients complete the handshake.
+        await websocket.accept(subprotocol=accept_subprotocol)
         app.state.ws_clients.add(websocket)
         logger.info("ws_client_connected", total=len(app.state.ws_clients))
         try:

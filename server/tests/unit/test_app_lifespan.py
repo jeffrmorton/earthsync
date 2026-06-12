@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time as _time
 from datetime import UTC, datetime
 
 import earthsync_server.app as app_module
@@ -34,6 +35,17 @@ def _sr_signal(sample_rate_hz: int = 256, duration_s: float = 10.0) -> list[floa
     amps = (10.0, 8.0, 7.0, 6.0, 5.5, 5.0, 4.5, 4.0)
     for freq, amp in zip(SCHUMANN_FREQUENCIES, amps, strict=True):
         sig += amp * np.sin(2 * np.pi * freq * t)
+    return sig.tolist()
+
+
+def _qburst_signal(sample_rate_hz: int = 256, duration_s: float = 10.0) -> list[float]:
+    """An SR signal with a strong transient burst that detect_qburst flags."""
+    n = int(sample_rate_hz * duration_s)
+    sig = np.array(_sr_signal(sample_rate_hz, duration_s))
+    # Inject a high-amplitude transient over one 50 ms window near the middle.
+    window = int(sample_rate_hz * 0.05)
+    start = n // 2
+    sig[start : start + window] += 500.0
     return sig.tolist()
 
 
@@ -315,6 +327,104 @@ async def test_cross_validator_cycle_runs(monkeypatch):
         await redis.xadd("spectrogram_stream", {"data": json.dumps(_message())})
         ok = await _wait_until(lambda: bool(store._cross_validations))
         assert ok
+
+
+@pytest.mark.asyncio
+async def test_qburst_correlation_persists_and_surfaces(monkeypatch):
+    """A global Q-burst across stations is correlated, persisted, and surfaced.
+
+    Two stations report a Q-burst at near-identical timestamps. The periodic
+    correlation task must detect the global event, persist it via the store,
+    and the public /api/public/qbursts endpoint must return it.
+    """
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    store = MemoryStore()
+    # A modest interval so both segments are recorded into the correlator buffer
+    # within one window before the first correlation cycle fires and clears it.
+    app = _build_patched_app(
+        monkeypatch,
+        redis_obj=redis,
+        store=store,
+        qburst_correlation_interval_s=2,
+        cleanup_interval_s=3600,
+        cross_validation_interval_s=3600,
+    )
+    ts = int(_time.time() * 1000)  # recent, within the 24 h window
+    msg_a = _message(timestamp=ts)
+    msg_a["station_id"] = "det-A"
+    msg_a["samples"] = _qburst_signal()
+    msg_b = _message(timestamp=ts + 500)  # within the 2 s correlation window
+    msg_b["station_id"] = "det-B"
+    msg_b["samples"] = _qburst_signal()
+    async with app.router.lifespan_context(app):
+        await redis.xadd("spectrogram_stream", {"data": json.dumps(msg_a)})
+        await redis.xadd("spectrogram_stream", {"data": json.dumps(msg_b)})
+        ok = await _wait_until(lambda: bool(store._qbursts), timeout=6.0)
+        assert ok
+        event = store._qbursts[-1]
+        assert event["num_stations"] == 2
+        assert sorted(event["station_ids"]) == ["det-A", "det-B"]
+        # And it is surfaced by the public endpoint.
+        from httpx import ASGITransport, AsyncClient
+
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            resp = await c.get("/api/public/qbursts")
+        assert resp.status_code == 200
+        surfaced = resp.json()
+        assert any(e["num_stations"] == 2 for e in surfaced)
+
+
+@pytest.mark.asyncio
+async def test_qburst_correlator_buffer_cleared_each_cycle(monkeypatch):
+    """The correlator buffer is bounded: it is cleared after each cycle."""
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    store = MemoryStore()
+    cleared = {"n": 0}
+    from earthsync_server.services.qburst_correlator import QBurstCorrelator
+
+    real_clear = QBurstCorrelator.clear_buffer
+
+    def counting_clear(self):
+        cleared["n"] += 1
+        return real_clear(self)
+
+    monkeypatch.setattr(QBurstCorrelator, "clear_buffer", counting_clear)
+    app = _build_patched_app(
+        monkeypatch,
+        redis_obj=redis,
+        store=store,
+        qburst_correlation_interval_s=0,
+        cleanup_interval_s=3600,
+        cross_validation_interval_s=3600,
+    )
+    async with app.router.lifespan_context(app):
+        assert await _wait_until(lambda: cleared["n"] >= 1)
+
+
+@pytest.mark.asyncio
+async def test_qburst_correlator_error_is_logged(monkeypatch):
+    """An exception in the correlation cycle is caught and the task survives."""
+    redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    store = MemoryStore()
+    calls = {"n": 0}
+    from earthsync_server.services.qburst_correlator import QBurstCorrelator
+
+    def boom(self):
+        calls["n"] += 1
+        raise RuntimeError("correlate failed")
+
+    monkeypatch.setattr(QBurstCorrelator, "check_global_events", boom)
+    app = _build_patched_app(
+        monkeypatch,
+        redis_obj=redis,
+        store=store,
+        qburst_correlation_interval_s=0,
+        cleanup_interval_s=3600,
+        cross_validation_interval_s=3600,
+    )
+    async with app.router.lifespan_context(app):
+        assert await _wait_until(lambda: calls["n"] >= 1)
 
 
 @pytest.mark.asyncio
