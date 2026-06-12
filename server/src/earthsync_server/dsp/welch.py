@@ -122,12 +122,13 @@ def compute_multitaper_psd(
     effective_nw = min(nw, max((n - 1) / 2.0, 0.5))
     # Clamp n_tapers: Kmax must be > 0 and < n for dpss
     effective_tapers = min(n_tapers, max(n - 1, 1))
-    tapers, eigenvalues = dpss(n, NW=effective_nw, Kmax=effective_tapers, return_ratios=True)
+    dpss_tapers, dpss_eigs = dpss(n, NW=effective_nw, Kmax=effective_tapers, return_ratios=True)
+    tapers = np.atleast_2d(np.asarray(dpss_tapers))
+    eigenvalues = np.atleast_1d(np.asarray(dpss_eigs))
 
     # Handle single-taper case: dpss returns 1-D arrays when Kmax=1
     if effective_tapers == 1:
         tapers = tapers.reshape(1, n)
-        eigenvalues = np.atleast_1d(eigenvalues)
 
     freqs = np.fft.rfftfreq(n, d=1.0 / sample_rate_hz)
     psd_sum = np.zeros(len(freqs))
@@ -138,9 +139,14 @@ def compute_multitaper_psd(
         psd_sum += weight * np.abs(fft_vals) ** 2
 
     psd = psd_sum / (sample_rate_hz * eigenvalues.sum())
-    # One-sided scaling (double non-DC, non-Nyquist bins)
-    if len(psd) > 2:
-        psd[1:-1] *= 2
+    # One-sided scaling. For even n the last rfft bin is Nyquist and is NOT
+    # doubled; for odd n there is no Nyquist bin so every bin except DC is
+    # doubled (matching scipy's one-sided convention).
+    if len(psd) > 1:
+        if n % 2 == 1:
+            psd[1:] *= 2
+        else:
+            psd[1:-1] *= 2
 
     return WelchPSDResult(
         psd=psd,

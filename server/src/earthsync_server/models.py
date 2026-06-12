@@ -4,6 +4,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+# Absolute upper bound on ingest sample count: max sample_rate_hz (10000) times
+# max segment_duration_s (600), plus a small tolerance margin. Bounds the request
+# body so an attacker cannot force tens of MB to be parsed per request.
+MAX_INGEST_SAMPLES = 10_000 * 600 + 16
+
 
 class Location(BaseModel):
     """Geographic coordinates of a station."""
@@ -105,7 +110,7 @@ class IngestRequest(BaseModel):
     station_id: str
     timestamp: str
     location: Location
-    samples: list[float]
+    samples: list[float] = Field(max_length=MAX_INGEST_SAMPLES)
     sample_rate_hz: int = Field(ge=90, le=10000)
     segment_duration_s: float = Field(ge=1, le=600)
     sensor_type: str | None = None

@@ -405,3 +405,116 @@ class TestCorrelatorIntegration:
         settings = _make_settings()
         proc = StreamProcessor(settings)
         assert proc._correlator is None
+
+
+class TestMultitaper:
+    """Multitaper PSD branch of the pipeline."""
+
+    def test_use_multitaper_path(self):
+        settings = _make_settings(use_multitaper=True)
+        proc = StreamProcessor(settings)
+        result = proc.process_segment(_make_message())
+        assert result is not None
+        assert len(result.spectrogram) == settings.display_frequency_points
+
+
+class TestParseTimestampMs:
+    """Tests for the message timestamp parser."""
+
+    def test_integer_epoch_ms(self):
+        from earthsync_server.services.stream_processor import _parse_timestamp_ms
+
+        assert _parse_timestamp_ms(1_700_000_000_000) == 1_700_000_000_000
+
+    def test_float_epoch_ms(self):
+        from earthsync_server.services.stream_processor import _parse_timestamp_ms
+
+        assert _parse_timestamp_ms(1_700_000_000_000.0) == 1_700_000_000_000
+
+    def test_iso_string_parsed(self):
+        from datetime import UTC, datetime
+
+        from earthsync_server.services.stream_processor import _parse_timestamp_ms
+
+        expected = int(datetime(2026, 3, 28, 12, 0, 0, tzinfo=UTC).timestamp() * 1000)
+        assert _parse_timestamp_ms("2026-03-28T12:00:00Z") == expected
+
+    def test_invalid_string_returns_zero(self):
+        from earthsync_server.services.stream_processor import _parse_timestamp_ms
+
+        assert _parse_timestamp_ms("not-a-timestamp") == 0
+
+    def test_empty_returns_zero(self):
+        from earthsync_server.services.stream_processor import _parse_timestamp_ms
+
+        assert _parse_timestamp_ms("") == 0
+
+    def test_none_returns_zero(self):
+        from earthsync_server.services.stream_processor import _parse_timestamp_ms
+
+        assert _parse_timestamp_ms(None) == 0
+
+    def test_iso_timestamp_feeds_peak_tracking(self):
+        """An ISO timestamp should reach peak tracking as nonzero last_ts."""
+        from datetime import UTC, datetime
+
+        settings = _make_settings()
+        proc = StreamProcessor(settings)
+        msg = _make_message(timestamp="2026-03-28T12:00:00Z")
+        result = proc.process_segment(msg)
+        assert result is not None
+        expected = int(datetime(2026, 3, 28, 12, 0, 0, tzinfo=UTC).timestamp() * 1000)
+        state = proc.tracked_stations["det-001"]
+        assert state
+        assert all(s["last_ts"] == expected for s in state)
+
+
+class TestSettingsThreadedThrough:
+    """Documented Settings knobs must reach the DSP call sites."""
+
+    def test_lorentzian_max_iterations_used(self, monkeypatch):
+        captured = {}
+        import earthsync_server.services.stream_processor as sp
+
+        real_fit = sp.fit_lorentzians
+
+        def spy(*args, **kwargs):
+            captured["max_iterations"] = kwargs.get("max_iterations")
+            return real_fit(*args, **kwargs)
+
+        monkeypatch.setattr(sp, "fit_lorentzians", spy)
+        settings = _make_settings(lorentzian_max_iterations=1234)
+        StreamProcessor(settings).process_segment(_make_message())
+        assert captured["max_iterations"] == 1234
+
+    def test_peak_absolute_threshold_used(self, monkeypatch):
+        captured = {}
+        import earthsync_server.services.stream_processor as sp
+
+        real_detect = sp.detect_peaks
+
+        def spy(*args, **kwargs):
+            captured["absolute_threshold"] = kwargs.get("absolute_threshold")
+            return real_detect(*args, **kwargs)
+
+        monkeypatch.setattr(sp, "detect_peaks", spy)
+        settings = _make_settings(peak_absolute_threshold=3.5)
+        StreamProcessor(settings).process_segment(_make_message())
+        assert captured["absolute_threshold"] == 3.5
+
+    def test_snr_halfwidths_used(self, monkeypatch):
+        captured = {}
+        import earthsync_server.services.stream_processor as sp
+
+        real_snr = sp.compute_snr
+
+        def spy(*args, **kwargs):
+            captured["noise"] = kwargs.get("noise_halfwidth_hz")
+            captured["exclusion"] = kwargs.get("exclusion_halfwidth_hz")
+            return real_snr(*args, **kwargs)
+
+        monkeypatch.setattr(sp, "compute_snr", spy)
+        settings = _make_settings(snr_noise_halfwidth_hz=3.3, snr_exclusion_halfwidth_hz=0.7)
+        StreamProcessor(settings).process_segment(_make_message())
+        assert captured["noise"] == 3.3
+        assert captured["exclusion"] == 0.7

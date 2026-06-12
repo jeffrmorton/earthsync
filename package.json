@@ -2,6 +2,7 @@
   "name": "earthsync",
   "version": "0.1.1",
   "private": true,
+  "packageManager": "pnpm@10.33.0",
   "description": "Open-source citizen science platform for distributed Schumann Resonance monitoring",
   "scripts": {
     "dev": "cd web && pnpm dev",

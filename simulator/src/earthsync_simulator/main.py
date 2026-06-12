@@ -91,12 +91,14 @@ async def _run(settings: Settings) -> None:
 
     redis = await _connect_redis(settings)
 
-    diurnal_phase = 0.0
-    phase_increment = settings.interval_ms / 86_400_000.0
+    # Derive the diurnal phase from wall-clock UTC time-of-day so the simulated
+    # 24h cycle is continuous across container restarts (rather than resetting to
+    # "midnight" every process start).
     rng = np.random.default_rng()
 
     try:
         while not _shutdown_event.is_set():
+            diurnal_phase = (time.time() % 86_400) / 86_400.0
             result = generate_sr_time_domain(
                 profile,
                 settings.segment_duration_s,
@@ -121,6 +123,8 @@ async def _run(settings: Settings) -> None:
             await redis.xadd(
                 "spectrogram_stream",
                 {"data": json.dumps(payload)},
+                maxlen=1000,
+                approximate=True,
             )
 
             logger.info(
@@ -130,8 +134,6 @@ async def _run(settings: Settings) -> None:
                 qburst=result["metadata"]["qburst_injected"],
                 n_samples=len(result["samples"]),
             )
-
-            diurnal_phase = (diurnal_phase + phase_increment) % 1.0
 
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(

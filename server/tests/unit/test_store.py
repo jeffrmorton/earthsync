@@ -1,5 +1,6 @@
 """Tests for the in-memory MemoryStore and DatabaseStore Q-burst methods."""
 
+import json
 import time
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
@@ -127,6 +128,40 @@ class TestQualityOperations:
         result = await store.get_quality("det-001")
         assert result["station_id"] == "det-001"
         assert result["status"] == "no_data"
+
+    @pytest.mark.asyncio
+    async def test_get_quality_aggregates_latest_record(self, store):
+        """get_quality derives status/flags/noise floor from the latest record."""
+        await store.add_spectrogram(
+            "det-001",
+            {
+                "station_id": "det-001",
+                "timestamp_ms": 1_700_000_000_000,
+                "quality_flags": [],
+                "noise_floor": {"median": 1.5, "std": 0.3},
+            },
+        )
+        result = await store.get_quality("det-001")
+        assert result["station_id"] == "det-001"
+        assert result["status"] == "ok"
+        assert result["quality_flags"] == []
+        assert result["noise_floor"] == {"median": 1.5, "std": 0.3}
+        assert result["last_update"] == 1_700_000_000_000
+
+    @pytest.mark.asyncio
+    async def test_get_quality_degraded_when_flags_present(self, store):
+        await store.add_spectrogram(
+            "det-001",
+            {
+                "station_id": "det-001",
+                "timestamp_ms": 1_700_000_000_000,
+                "quality_flags": ["clipping"],
+                "noise_floor": {"median": 2.0, "std": 0.5},
+            },
+        )
+        result = await store.get_quality("det-001")
+        assert result["status"] == "degraded"
+        assert result["quality_flags"] == ["clipping"]
 
 
 class TestStationOperations:
@@ -356,3 +391,165 @@ class TestDatabaseStoreQBurst:
         all_sqls = [c[0][0] for c in pool.execute.call_args_list]
         assert any("qburst_events" in sql for sql in all_sqls)
         assert any("cross_validation_results" in sql for sql in all_sqls)
+
+
+class TestDatabaseStoreCRUD:
+    """DatabaseStore CRUD operations against a mocked asyncpg pool."""
+
+    @pytest.mark.asyncio
+    async def test_get_user_found(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value={"password_hash": "hash"})
+        assert await DatabaseStore(pool).get_user("alice") == "hash"
+
+    @pytest.mark.asyncio
+    async def test_get_user_missing(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value=None)
+        assert await DatabaseStore(pool).get_user("nobody") is None
+
+    @pytest.mark.asyncio
+    async def test_create_user_success(self):
+        pool = MagicMock()
+        pool.execute = AsyncMock()
+        assert await DatabaseStore(pool).create_user("alice", "hash") is True
+
+    @pytest.mark.asyncio
+    async def test_create_user_duplicate(self):
+        import asyncpg
+
+        pool = MagicMock()
+        pool.execute = AsyncMock(side_effect=asyncpg.UniqueViolationError("dup"))
+        assert await DatabaseStore(pool).create_user("alice", "hash") is False
+
+    @pytest.mark.asyncio
+    async def test_add_spectrogram(self):
+        pool = MagicMock()
+        pool.execute = AsyncMock()
+        record = {
+            "station_id": "det-001",
+            "timestamp_ms": 1_700_000_000_000,
+            "location": {"lat": 37.0, "lon": -3.4},
+            "algorithm_version": "0.1.1",
+            "sample_rate_hz": 256,
+        }
+        await DatabaseStore(pool).add_spectrogram("det-001", record)
+        assert "historical_spectrograms" in pool.execute.call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_get_spectrograms_with_station(self):
+        pool = MagicMock()
+        pool.fetch = AsyncMock(return_value=[{"spectrogram_data": '{"station_id": "det-001"}'}])
+        result = await DatabaseStore(pool).get_spectrograms(station_id="det-001", hours=2)
+        assert result == [{"station_id": "det-001"}]
+
+    @pytest.mark.asyncio
+    async def test_get_spectrograms_all_stations(self):
+        pool = MagicMock()
+        pool.fetch = AsyncMock(return_value=[])
+        assert await DatabaseStore(pool).get_spectrograms(hours=2) == []
+
+    @pytest.mark.asyncio
+    async def test_add_peaks(self):
+        pool = MagicMock()
+        pool.execute = AsyncMock()
+        await DatabaseStore(pool).add_peaks("det-001", 1000, [{"freq": 7.83}])
+        assert "historical_peaks" in pool.execute.call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_get_peaks_with_station(self):
+        pool = MagicMock()
+        pool.fetch = AsyncMock(
+            return_value=[{"station_id": "det-001", "ts": 1000.0, "peak_data": "[]"}]
+        )
+        result = await DatabaseStore(pool).get_peaks(station_id="det-001", hours=2)
+        assert result == [{"stationId": "det-001", "ts": 1000, "peaks": []}]
+
+    @pytest.mark.asyncio
+    async def test_get_peaks_all_stations(self):
+        pool = MagicMock()
+        pool.fetch = AsyncMock(return_value=[])
+        assert await DatabaseStore(pool).get_peaks(hours=2) == []
+
+    @pytest.mark.asyncio
+    async def test_set_calibration(self):
+        pool = MagicMock()
+        pool.execute = AsyncMock()
+        await DatabaseStore(pool).set_calibration("det-001", {"gain": 2})
+        assert "station_calibration" in pool.execute.call_args[0][0]
+
+    @pytest.mark.asyncio
+    async def test_get_calibration_found(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value={"calibration_data": '{"gain": 2}'})
+        assert await DatabaseStore(pool).get_calibration("det-001") == {"gain": 2}
+
+    @pytest.mark.asyncio
+    async def test_get_calibration_missing(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value=None)
+        assert await DatabaseStore(pool).get_calibration("det-001") is None
+
+    @pytest.mark.asyncio
+    async def test_get_quality_no_data(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value=None)
+        result = await DatabaseStore(pool).get_quality("det-001")
+        assert result == {"station_id": "det-001", "status": "no_data"}
+
+    @pytest.mark.asyncio
+    async def test_get_quality_aggregates(self):
+        pool = MagicMock()
+        record = {
+            "timestamp_ms": 1_700_000_000_000,
+            "quality_flags": ["clipping"],
+            "noise_floor": {"median": 2.0, "std": 0.5},
+        }
+        pool.fetchrow = AsyncMock(return_value={"spectrogram_data": json.dumps(record)})
+        result = await DatabaseStore(pool).get_quality("det-001")
+        assert result["status"] == "degraded"
+        assert result["quality_flags"] == ["clipping"]
+        assert result["noise_floor"] == {"median": 2.0, "std": 0.5}
+        assert result["last_update"] == 1_700_000_000_000
+
+    @pytest.mark.asyncio
+    async def test_get_stations(self):
+        pool = MagicMock()
+        pool.fetch = AsyncMock(
+            return_value=[
+                {
+                    "station_id": "det-001",
+                    "location_lat": 37.0,
+                    "location_lon": -3.4,
+                    "last_update": 1000.0,
+                }
+            ]
+        )
+        result = await DatabaseStore(pool).get_stations()
+        assert result == [
+            {"id": "det-001", "location": {"lat": 37.0, "lon": -3.4}, "last_update": 1000}
+        ]
+
+    @pytest.mark.asyncio
+    async def test_get_latest_found(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value={"spectrogram_data": '{"station_id": "det-001"}'})
+        assert await DatabaseStore(pool).get_latest("det-001") == {"station_id": "det-001"}
+
+    @pytest.mark.asyncio
+    async def test_get_latest_missing(self):
+        pool = MagicMock()
+        pool.fetchrow = AsyncMock(return_value=None)
+        assert await DatabaseStore(pool).get_latest("det-001") == {}
+
+    @pytest.mark.asyncio
+    async def test_trim_old_counts_deletions(self):
+        pool = MagicMock()
+        pool.execute = AsyncMock(side_effect=["DELETE 3", "DELETE 2"])
+        assert await DatabaseStore(pool).trim_old(1000.0, 500.0) == 5
+
+    @pytest.mark.asyncio
+    async def test_trim_old_handles_empty_result(self):
+        pool = MagicMock()
+        pool.execute = AsyncMock(side_effect=["", ""])
+        assert await DatabaseStore(pool).trim_old(1000.0, 500.0) == 0

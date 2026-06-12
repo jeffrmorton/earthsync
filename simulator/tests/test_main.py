@@ -222,12 +222,52 @@ class TestRun:
         assert publish_count >= 1
         call_args = mock_redis.xadd.call_args_list[0]
         assert call_args[0][0] == "spectrogram_stream"
+        # Stream must be bounded to prevent unbounded Redis growth.
+        assert call_args[1]["maxlen"] == 1000
+        assert call_args[1]["approximate"] is True
         data = json.loads(call_args[0][1]["data"])
         assert data["station_id"] == "pub-test"
         assert "sample_rate_hz" in data
         assert "samples" in data
         assert "modes" in data
         assert "metadata" in data
+
+    @pytest.mark.asyncio
+    async def test_diurnal_phase_initialized_from_clock(self, monkeypatch):
+        """diurnal_phase derives from wall-clock time, not 0.0 at process start."""
+        monkeypatch.setenv("EARTHSYNC_SIMULATOR_STATION_ID", "phase-test")
+        monkeypatch.setenv("EARTHSYNC_SIMULATOR_INTERVAL_MS", "100")
+        monkeypatch.setenv("EARTHSYNC_SIMULATOR_SEGMENT_DURATION_S", "1.0")
+        settings = Settings()
+
+        import earthsync_simulator.main as main_mod
+
+        # Freeze the clock at 06:00 UTC -> phase 0.25.
+        fixed_time = 6 * 3600.0
+        monkeypatch.setattr(main_mod.time, "time", lambda: fixed_time)
+
+        captured: list[float] = []
+        real_gen = main_mod.generate_sr_time_domain
+
+        def capture_gen(profile, duration, *, diurnal_phase, rng):
+            captured.append(diurnal_phase)
+            import earthsync_simulator.main as mm
+
+            if mm._shutdown_event is not None:
+                mm._shutdown_event.set()
+            return real_gen(profile, duration, diurnal_phase=diurnal_phase, rng=rng)
+
+        monkeypatch.setattr(main_mod, "generate_sr_time_domain", capture_gen)
+
+        mock_redis = AsyncMock()
+        mock_redis.ping = AsyncMock(return_value=True)
+        mock_redis.xadd = AsyncMock()
+        mock_redis.aclose = AsyncMock()
+        with patch("earthsync_simulator.main.redis.asyncio.Redis", return_value=mock_redis):
+            await _run(settings)
+
+        assert captured
+        assert captured[0] == pytest.approx(0.25)
 
     @pytest.mark.asyncio
     async def test_run_handles_shutdown(self, monkeypatch):

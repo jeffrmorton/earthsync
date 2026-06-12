@@ -243,7 +243,9 @@ def generate_sr_time_domain(  # noqa: PLR0915
             qburst_amp = 10.0 * amp_scaled * diurnal_factor
             burst_len = n_samples - qburst_start_sample
             if burst_len > 0:
-                tau = float(rng.uniform(0.1, 0.5))
+                # Use the single decay time reported in metadata so the reported
+                # qburst_decay_time_s matches the signal for every injected mode.
+                tau = qburst_decay_time
                 burst_freq = freq
                 burst_signal = (
                     qburst_amp

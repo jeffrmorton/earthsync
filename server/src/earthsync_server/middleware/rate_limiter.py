@@ -21,10 +21,27 @@ class RateLimiter:
         ip = request.client.host if request.client else "unknown"
         now = time.time()
         # Prune old entries
-        self._requests[ip] = [t for t in self._requests[ip] if now - t < self._window]
-        if len(self._requests[ip]) >= self._max:
+        pruned = [t for t in self._requests[ip] if now - t < self._window]
+        self._requests[ip] = pruned
+        if len(pruned) >= self._max:
             raise HTTPException(status_code=429, detail="Rate limit exceeded")
-        self._requests[ip].append(now)
+        pruned.append(now)
+
+    def sweep(self) -> int:
+        """Drop IP keys with no recent requests. Returns the number reclaimed.
+
+        Called periodically so idle IPs (which never return to prune their own
+        entry) do not accumulate dict keys for the process lifetime.
+        """
+        now = time.time()
+        stale = [
+            ip
+            for ip, hits in self._requests.items()
+            if not any(now - t < self._window for t in hits)
+        ]
+        for ip in stale:
+            del self._requests[ip]
+        return len(stale)
 
 
 # Pre-configured limiters matching rate_limit.py constants

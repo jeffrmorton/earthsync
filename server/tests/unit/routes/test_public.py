@@ -126,3 +126,29 @@ async def test_get_global_qbursts_with_hours_param(client, app):
     resp = await client.get("/api/public/qbursts?hours=1")
     assert resp.status_code == 200
     assert len(resp.json()) == 1
+
+
+@pytest.mark.asyncio
+async def test_qbursts_hours_too_large_rejected(client):
+    resp = await client.get("/api/public/qbursts?hours=10000")
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_qbursts_hours_zero_rejected(client):
+    resp = await client.get("/api/public/qbursts?hours=0")
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_public_routes_are_rate_limited(client, monkeypatch):
+    """Public endpoints enforce the shared api_limiter (429 when exceeded)."""
+    from earthsync_server.middleware.rate_limiter import api_limiter
+
+    api_limiter._requests.clear()
+    monkeypatch.setattr(api_limiter, "_max", 1)
+    resp1 = await client.get("/api/public/stations")
+    resp2 = await client.get("/api/public/stations")
+    assert resp1.status_code == 200
+    assert resp2.status_code == 429
+    api_limiter._requests.clear()

@@ -11,6 +11,7 @@ from earthsync_server.constants import ALGORITHM_VERSION
 
 if TYPE_CHECKING:
     from earthsync_server.config import Settings
+    from earthsync_server.services.qburst_correlator import QBurstCorrelator
 from earthsync_server.dsp.lorentzian import fit_lorentzians
 from earthsync_server.dsp.peak_analysis import compute_snr, estimate_noise_floor
 from earthsync_server.dsp.peak_tracking import track_peaks
@@ -26,10 +27,29 @@ from earthsync_server.models import Location, TransientInfo, WSPayload
 logger = structlog.get_logger()
 
 
+def _parse_timestamp_ms(timestamp: object) -> int:
+    """Convert a message timestamp to epoch milliseconds.
+
+    Accepts integer/float epoch-ms (simulator) and ISO-8601 strings
+    (HTTP/firmware path). Returns 0 when no usable timestamp is present.
+    """
+    if isinstance(timestamp, (int, float)):
+        return int(timestamp)
+    if isinstance(timestamp, str) and timestamp:
+        from datetime import datetime  # noqa: PLC0415
+
+        try:
+            parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            return 0
+        return int(parsed.timestamp() * 1000)
+    return 0
+
+
 class StreamProcessor:
     """Processes time-domain segments through the full DSP pipeline."""
 
-    def __init__(self, settings: Settings, correlator: object | None = None):
+    def __init__(self, settings: Settings, correlator: QBurstCorrelator | None = None):
         self._settings = settings
         self._tracking_state: dict[str, list[dict]] = {}  # station_id -> peak state
         self._spectral_buffers: dict[str, list[np.ndarray]] = {}  # station_id -> ring buffer
@@ -55,14 +75,15 @@ class StreamProcessor:
         )
         location = message.get("location", {"lat": 0.0, "lon": 0.0})
         timestamp = message.get("timestamp", "")
-        timestamp_ms = (
-            int(message.get("timestamp", 0))
-            if isinstance(message.get("timestamp"), (int, float))
-            else 0
-        )
+        timestamp_ms = _parse_timestamp_ms(timestamp)
 
         # Step 2: Validate time-domain
-        td_quality = validate_time_domain(samples, sample_rate_hz, segment_duration_s)
+        td_quality = validate_time_domain(
+            samples,
+            sample_rate_hz,
+            segment_duration_s,
+            clipping_threshold_fraction=self._settings.clipping_threshold_fraction,
+        )
         if not td_quality.is_usable:
             logger.warning("segment_unusable", station_id=station_id, flags=td_quality.flags)
             return None
@@ -100,6 +121,7 @@ class StreamProcessor:
             smoothing_window=self._settings.peak_smoothing_window,
             prominence_factor=self._settings.peak_prominence_factor,
             min_distance_hz=self._settings.peak_min_distance_hz,
+            absolute_threshold=self._settings.peak_absolute_threshold,
             sr_band_filtering=self._settings.sr_band_filtering,
         )
 
@@ -110,6 +132,7 @@ class StreamProcessor:
             welch.freqs,
             initial_peaks,
             max_modes=self._settings.lorentzian_max_modes,
+            max_iterations=self._settings.lorentzian_max_iterations,
         )
 
         # Step 8: Update spectral buffer
@@ -120,7 +143,14 @@ class StreamProcessor:
 
         # Step 9-10: Compute SNR per peak
         for peak in detected:
-            peak.snr = compute_snr(peak.freq, peak.amp, welch.psd, welch.freqs)
+            peak.snr = compute_snr(
+                peak.freq,
+                peak.amp,
+                welch.psd,
+                welch.freqs,
+                noise_halfwidth_hz=self._settings.snr_noise_halfwidth_hz,
+                exclusion_halfwidth_hz=self._settings.snr_exclusion_halfwidth_hz,
+            )
 
         # Step 11: Track peaks
         prev_state = self._tracking_state.get(station_id, [])

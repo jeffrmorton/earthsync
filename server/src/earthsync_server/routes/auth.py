@@ -1,5 +1,6 @@
 """Authentication endpoints -- registration and login."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -14,6 +15,10 @@ router = APIRouter()
 
 ph = PasswordHash.recommended()
 
+# Pre-computed hash used to keep login timing constant for unknown usernames,
+# defeating user-enumeration via the deliberately-slow Argon2 verify.
+_DUMMY_HASH = ph.hash("dummy-password-for-constant-time-verify")
+
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(
@@ -23,7 +28,8 @@ async def register(
     """Register a new user."""
     auth_limiter.check(request)
     store = request.app.state.store
-    hashed = ph.hash(body.password)
+    # Argon2 hashing is CPU-bound (~50-100ms); offload it off the event loop.
+    hashed = await asyncio.to_thread(ph.hash, body.password)
     if not await store.create_user(body.username, hashed):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -42,12 +48,12 @@ async def login(
     auth_limiter.check(request)
     store = request.app.state.store
     hashed = await store.get_user(body.username)
-    if hashed is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials",
-        )
-    if not ph.verify(body.password, hashed):
+    # Always run a verify (against a dummy hash when the user is unknown) so the
+    # response time is constant whether or not the username exists. Argon2 verify
+    # is CPU-bound, so it is offloaded off the event loop.
+    target_hash = hashed if hashed is not None else _DUMMY_HASH
+    valid = await asyncio.to_thread(ph.verify, body.password, target_hash)
+    if hashed is None or not valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",

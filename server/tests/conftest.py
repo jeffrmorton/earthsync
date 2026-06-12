@@ -41,7 +41,6 @@ def _clear_store(app):
     store._spectrograms.clear()
     store._peaks.clear()
     store._calibrations.clear()
-    store._quality.clear()
     store._qbursts.clear()
     store._cross_validations.clear()
     yield
@@ -49,6 +48,5 @@ def _clear_store(app):
     store._spectrograms.clear()
     store._peaks.clear()
     store._calibrations.clear()
-    store._quality.clear()
     store._qbursts.clear()
     store._cross_validations.clear()

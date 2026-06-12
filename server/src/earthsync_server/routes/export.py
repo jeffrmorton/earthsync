@@ -56,6 +56,8 @@ async def export_spectra(
     spectrograms = await store.get_spectrograms()
 
     if fmt == "csv":
+        # Column count/labels are derived from the spectrum length in the data,
+        # so non-default display grids stay aligned without extra plumbing.
         csv_content = export_spectra_csv(spectrograms)
         return PlainTextResponse(
             content=csv_content,

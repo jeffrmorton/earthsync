@@ -102,6 +102,35 @@ class TestRateLimiterEdgeCases:
         request.client = None
         limiter.check(request)  # Should not raise
 
+    def test_sweep_reclaims_idle_ip_keys(self, monkeypatch):
+        """sweep() removes IP keys whose timestamps have all expired."""
+        limiter = RateLimiter(max_requests=5, window_seconds=10)
+
+        monkeypatch.setattr(time, "time", lambda: 1000.0)
+        limiter.check(_mock_request("10.0.0.1"))
+        limiter.check(_mock_request("10.0.0.2"))
+        assert set(limiter._requests) == {"10.0.0.1", "10.0.0.2"}
+
+        # 10.0.0.1 keeps making requests; 10.0.0.2 goes idle.
+        monkeypatch.setattr(time, "time", lambda: 1008.0)
+        limiter.check(_mock_request("10.0.0.1"))
+
+        # After the window passes for 10.0.0.2, sweep reclaims only that key.
+        monkeypatch.setattr(time, "time", lambda: 1015.0)
+        reclaimed = limiter.sweep()
+        assert reclaimed == 1
+        assert "10.0.0.2" not in limiter._requests
+        assert "10.0.0.1" in limiter._requests
+
+    def test_sweep_keeps_active_keys(self, monkeypatch):
+        """sweep() does not remove keys with recent activity."""
+        limiter = RateLimiter(max_requests=5, window_seconds=10)
+        monkeypatch.setattr(time, "time", lambda: 500.0)
+        limiter.check(_mock_request("10.0.0.3"))
+        monkeypatch.setattr(time, "time", lambda: 505.0)
+        assert limiter.sweep() == 0
+        assert "10.0.0.3" in limiter._requests
+
 
 class TestPreConfiguredLimiters:
     def test_auth_limiter_config(self):

@@ -158,7 +158,7 @@ class SoundCardADC(ADCInterface):
             ) from err
 
     def read_samples(self, n_samples: int) -> np.ndarray:
-        if not self._configured:
+        if not self._configured or self._sd is None:
             raise RuntimeError("ADC not configured. Call configure() first.")
         recording = self._sd.rec(
             n_samples,
