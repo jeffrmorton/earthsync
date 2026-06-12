@@ -17,6 +17,18 @@ export interface LorentzianFitResult {
   converged: boolean;
 }
 
+/**
+ * Wire-format Lorentzian fit as received on the dev WebSocket stream
+ * (snake_case, matching the server's WSPayload JSON).
+ */
+export interface LorentzianFitData {
+  modes: Array<{ freq: number; amp: number; q_factor: number }>;
+  background: { slope: number; intercept: number };
+  converged: boolean;
+  chi_squared?: number | null;
+  degrees_of_freedom?: number;
+}
+
 export interface TrackedPeak {
   freq: number;
   amp: number;

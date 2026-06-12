@@ -1,6 +1,32 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DashboardPage } from './DashboardPage';
+
+const NOW = 1_750_000_000_000;
+
+function createMockCtx() {
+  return {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 0,
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    fillRect: vi.fn(),
+    fillText: vi.fn(),
+    setLineDash: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    stroke: vi.fn(),
+    createImageData: vi.fn((w: number, h: number) => ({
+      data: new Uint8ClampedArray(w * h * 4),
+      width: w,
+      height: h,
+    })),
+    putImageData: vi.fn(),
+  } as unknown as CanvasRenderingContext2D;
+}
 
 const defaultProps = {
   spectrogramData: [] as number[][],
@@ -19,53 +45,84 @@ const defaultProps = {
   onSelectStation: vi.fn(),
   stationMeta: null,
   lorentzianFit: null,
-  activeQBurst: null,
+  now: NOW,
+};
+
+const meta = {
+  noiseFloor: { median: 0.01, std: 0.005 },
+  algorithmVersion: '0.1.1',
+  calibrationStatus: 'uncalibrated',
+  qualityFlags: [],
+  sampleRateHz: 256,
 };
 
 describe('DashboardPage', () => {
-  it('renders dashboard layout', () => {
-    const { container } = render(<DashboardPage {...defaultProps} />);
-    expect(container.querySelector('[data-testid="dashboard-layout"]')).toBeTruthy();
+  beforeEach(() => {
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => createMockCtx()) as never;
   });
 
-  it('renders with empty data', () => {
+  it('renders dashboard layout with panel titles', () => {
     render(<DashboardPage {...defaultProps} />);
+    expect(screen.getByTestId('dashboard-layout')).toBeTruthy();
     expect(screen.getByText('Spectrogram')).toBeTruthy();
     expect(screen.getByText('Power Spectral Density')).toBeTruthy();
     expect(screen.getByText('Detected Peaks')).toBeTruthy();
+    expect(screen.getByText('Station Network')).toBeTruthy();
+    expect(screen.getByText('Quality')).toBeTruthy();
   });
 
-  it('renders station globe', () => {
+  it('omits count metas when data is empty', () => {
+    render(<DashboardPage {...defaultProps} />);
+    expect(screen.queryByText(/rows ×/)).toBeNull();
+    expect(screen.queryByText(/^\d+ modes$/)).toBeNull();
+    expect(screen.getByText('0 stations')).toBeTruthy();
+  });
+
+  it('shows row/bin and mode counts as panel metas when data flows', () => {
     render(
       <DashboardPage
         {...defaultProps}
-        stations={[{ id: 'sim1', location: { lat: 37, lon: -3 }, lastUpdate: Date.now() }]}
+        spectrogramData={[
+          [1, 2, 3],
+          [4, 5, 6],
+        ]}
+        psdData={[1, 2, 3]}
+        peaks={[
+          {
+            freq: 7.83,
+            amp: 0.5,
+            qFactor: null,
+            snr: null,
+            freqErr: null,
+            ampErr: null,
+            qErr: null,
+          },
+        ]}
       />,
     );
-    expect(screen.getByText('Station Network')).toBeTruthy();
+    expect(screen.getByText('2 rows × 3 bins')).toBeTruthy();
+    expect(screen.getByText('1 modes')).toBeTruthy();
+  });
+
+  it('renders the station globe with singular station meta', () => {
+    render(
+      <DashboardPage
+        {...defaultProps}
+        stations={[{ id: 'sim1', location: { lat: 37, lon: -3 }, lastUpdate: NOW }]}
+      />,
+    );
+    expect(screen.getByText('1 station')).toBeTruthy();
     expect(screen.getByTestId('mock-globe')).toBeTruthy();
   });
 
   it('renders quality panel when station selected', () => {
-    render(
-      <DashboardPage
-        {...defaultProps}
-        selectedStation="sim1"
-        stationMeta={{
-          noiseFloor: { median: 0.01, std: 0.005 },
-          algorithmVersion: '0.1.1',
-          calibrationStatus: 'uncalibrated',
-          qualityFlags: [],
-          sampleRateHz: 256,
-        }}
-      />,
-    );
+    render(<DashboardPage {...defaultProps} selectedStation="sim1" stationMeta={meta} />);
     expect(screen.getByTestId('quality-panel')).toBeTruthy();
   });
 
   it('shows waiting message when no station selected', () => {
     render(<DashboardPage {...defaultProps} />);
-    expect(screen.getByText('Select a station')).toBeTruthy();
+    expect(screen.getByTestId('quality-waiting').textContent).toContain('Select a station');
   });
 
   it('passes lorentzian convergence status to quality panel', () => {
@@ -73,13 +130,7 @@ describe('DashboardPage', () => {
       <DashboardPage
         {...defaultProps}
         selectedStation="sim1"
-        stationMeta={{
-          noiseFloor: { median: 0.01, std: 0.005 },
-          algorithmVersion: '0.1.1',
-          calibrationStatus: 'uncalibrated',
-          qualityFlags: [],
-          sampleRateHz: 256,
-        }}
+        stationMeta={meta}
         lorentzianFit={{
           modes: [{ freq: 7.83, amp: 0.34, q_factor: 3.5 }],
           background: { slope: 0.0, intercept: 0.01 },
@@ -89,26 +140,12 @@ describe('DashboardPage', () => {
         }}
       />,
     );
-    expect(screen.getByTestId('lorentzian-status')).toBeTruthy();
     expect(screen.getByTestId('lorentzian-status').textContent).toContain('Converged');
-    expect(screen.getByTestId('chi-squared')).toBeTruthy();
     expect(screen.getByTestId('chi-squared').textContent).toContain('1.42');
   });
 
   it('renders without lorentzianFit prop', () => {
-    render(
-      <DashboardPage
-        {...defaultProps}
-        selectedStation="sim1"
-        stationMeta={{
-          noiseFloor: { median: 0.01, std: 0.005 },
-          algorithmVersion: '0.1.1',
-          calibrationStatus: 'uncalibrated',
-          qualityFlags: [],
-          sampleRateHz: 256,
-        }}
-      />,
-    );
+    render(<DashboardPage {...defaultProps} selectedStation="sim1" stationMeta={meta} />);
     expect(screen.getByTestId('quality-panel')).toBeTruthy();
   });
 });

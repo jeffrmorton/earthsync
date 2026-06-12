@@ -1,6 +1,6 @@
 import { atom } from 'jotai';
-import type { TrackedPeak } from '@/types/websocket';
 import { selectedStationAtom } from '@/atoms/spectrogram';
+import type { TrackedPeak } from '@/types/websocket';
 
 /** Current peaks per station. */
 export const peakDataAtom = atom<Record<string, TrackedPeak[]>>({});

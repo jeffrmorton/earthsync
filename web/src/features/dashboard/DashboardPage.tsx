@@ -1,7 +1,11 @@
-import { SpectrogramCanvas } from '@/components/viz/SpectrogramCanvas';
-import { PSDCurve } from '@/components/viz/PSDCurve';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Panel } from '@/components/ui/Panel';
+import { isStationActive } from '@/components/ui/StatusDot';
 import { PeakTrends } from '@/components/viz/PeakTrends';
+import { PSDCurve } from '@/components/viz/PSDCurve';
+import { SpectrogramCanvas } from '@/components/viz/SpectrogramCanvas';
 import { StationGlobe } from '@/components/viz/StationGlobe';
+import type { LorentzianFitData } from '@/types/websocket';
 import { DashboardLayout } from './DashboardLayout';
 import { QualityPanel } from './QualityPanel';
 
@@ -17,14 +21,6 @@ interface StationMeta {
   calibrationStatus: string;
   qualityFlags: string[];
   sampleRateHz: number;
-}
-
-interface LorentzianFitData {
-  modes: Array<{ freq: number; amp: number; q_factor: number }>;
-  background: { slope: number; intercept: number };
-  converged: boolean;
-  chi_squared?: number | null;
-  degrees_of_freedom?: number;
 }
 
 interface DashboardPageProps {
@@ -44,7 +40,8 @@ interface DashboardPageProps {
   onSelectStation: (id: string) => void;
   stationMeta: StationMeta | null;
   lorentzianFit?: LorentzianFitData | null;
-  activeQBurst?: { stationId: string; details: string } | null;
+  /** Ticked clock for liveness so markers decay without inbound traffic. */
+  now: number;
 }
 
 export function DashboardPage({
@@ -56,75 +53,73 @@ export function DashboardPage({
   onSelectStation,
   stationMeta,
   lorentzianFit,
+  now,
 }: DashboardPageProps) {
   return (
     <DashboardLayout
       spectrogram={
-        <div>
-          <h3 className="text-xs font-semibold text-text-secondary uppercase mb-2">
-            Spectrogram
-            {spectrogramData.length > 0 && (
-              <span className="ml-2 text-text-muted font-normal">
-                {spectrogramData.length} rows &times; {spectrogramData[0]?.length ?? 0} bins
-              </span>
-            )}
-          </h3>
+        <Panel
+          title="Spectrogram"
+          meta={
+            spectrogramData.length > 0
+              ? `${spectrogramData.length} rows × ${spectrogramData[0].length} bins`
+              : undefined
+          }
+          padded={false}
+        >
           <SpectrogramCanvas data={spectrogramData} />
-        </div>
+        </Panel>
       }
       psd={
-        <div>
-          <h3 className="text-xs font-semibold text-text-secondary uppercase mb-2">
-            Power Spectral Density
-          </h3>
+        <Panel title="Power Spectral Density" meta="0–55 Hz" padded={false}>
           <PSDCurve psd={psdData} lorentzianFit={lorentzianFit} />
-        </div>
-      }
-      peaks={
-        <div>
-          <h3 className="text-xs font-semibold text-text-secondary uppercase mb-2">
-            Detected Peaks
-            {peaks.length > 0 && (
-              <span className="ml-2 text-text-muted font-normal">{peaks.length} modes</span>
-            )}
-          </h3>
-          <PeakTrends peaks={peaks} />
-        </div>
+        </Panel>
       }
       globe={
-        <div>
-          <h3 className="text-xs font-semibold text-text-secondary uppercase mb-2">
-            Station Network
-          </h3>
+        <Panel
+          title="Station Network"
+          meta={`${stations.length} station${stations.length !== 1 ? 's' : ''}`}
+          padded={false}
+        >
           <StationGlobe
             stations={stations.map((s) => ({
               id: s.id,
               lat: s.location.lat,
               lng: s.location.lon,
-              active: Date.now() - s.lastUpdate < 30000,
+              active: isStationActive(s.lastUpdate, now),
             }))}
             selectedStation={selectedStation}
             onSelect={onSelectStation}
           />
-        </div>
+        </Panel>
+      }
+      peaks={
+        <Panel title="Detected Peaks" meta={peaks.length > 0 ? `${peaks.length} modes` : undefined}>
+          <PeakTrends peaks={peaks} />
+        </Panel>
       }
       quality={
-        stationMeta ? (
-          <QualityPanel
-            noiseFloor={stationMeta.noiseFloor}
-            qualityFlags={stationMeta.qualityFlags}
-            algorithmVersion={stationMeta.algorithmVersion}
-            calibrationStatus={stationMeta.calibrationStatus}
-            sampleRateHz={stationMeta.sampleRateHz}
-            peakCount={peaks.length}
-            lorentzianConverged={lorentzianFit?.converged}
-            chiSquared={lorentzianFit?.chi_squared ?? null}
-          />
-        ) : (
-          <div className="text-text-muted text-sm p-2" data-testid="quality-waiting">
-            Select a station
-          </div>
-        )
+        <Panel title="Quality">
+          {stationMeta ? (
+            <QualityPanel
+              noiseFloor={stationMeta.noiseFloor}
+              qualityFlags={stationMeta.qualityFlags}
+              algorithmVersion={stationMeta.algorithmVersion}
+              calibrationStatus={stationMeta.calibrationStatus}
+              sampleRateHz={stationMeta.sampleRateHz}
+              peakCount={peaks.length}
+              lorentzianConverged={lorentzianFit?.converged}
+              chiSquared={lorentzianFit?.chi_squared ?? null}
+            />
+          ) : (
+            <EmptyState
+              data-testid="quality-waiting"
+              label="Select a station"
+              hint="Quality metrics follow the selection"
+              className="p-2"
+            />
+          )}
+        </Panel>
       }
     />
   );

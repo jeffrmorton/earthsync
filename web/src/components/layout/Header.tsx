@@ -1,50 +1,52 @@
+import { StatusChip } from '@/components/ui/StatusChip';
+
 interface HeaderProps {
   connected: boolean;
   stationCount: number;
-  onToggleTheme?: () => void;
   activeQBurst?: { stationId: string; details: string } | null;
 }
 
-export function Header({ connected, stationCount, onToggleTheme, activeQBurst }: HeaderProps) {
+export function Header({ connected, stationCount, activeQBurst }: HeaderProps) {
   return (
     <header
-      className="flex items-center justify-between px-4 py-3 bg-bg-secondary border-b border-border"
+      className="flex items-center justify-between border-b border-border bg-bg-secondary px-4 py-3"
       data-testid="header"
     >
       <div className="flex items-center gap-3">
-        <h1 className="text-lg font-bold text-text-primary">EarthSync</h1>
-        <span className="text-xs text-text-muted">Schumann Resonance Monitor</span>
-      </div>
-      <div className="flex items-center gap-4">
-        {activeQBurst && (
-          <div
-            className="flex items-center gap-2 px-2 py-1 bg-accent-yellow/20 rounded animate-pulse"
-            data-testid="qburst-indicator"
-          >
-            <span className="text-accent-yellow text-xs font-bold">Q-BURST</span>
-            <span className="text-xs text-text-secondary">{activeQBurst.stationId}</span>
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <div
-            className={`w-2 h-2 rounded-full ${connected ? 'bg-accent-green' : 'bg-accent-red'}`}
-          />
-          <span className="text-xs text-text-secondary">
-            {connected ? 'Connected' : 'Disconnected'}
-          </span>
-        </div>
-        <span className="text-xs text-text-muted">
-          {stationCount} station{stationCount !== 1 ? 's' : ''}
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 items-center justify-center rounded-md bg-accent/15 font-mono text-sm font-bold text-accent-bright"
+        >
+          ~
         </span>
-        {onToggleTheme && (
-          <button
-            onClick={onToggleTheme}
-            className="text-text-secondary hover:text-text-primary text-sm"
-            data-testid="theme-toggle"
-          >
-            Theme
-          </button>
-        )}
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-lg font-bold text-text-primary">EarthSync</h1>
+          <span className="text-xs text-text-secondary">Schumann Resonance Monitor</span>
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        {/* Always-mounted polite live region so Q-burst alerts are announced. */}
+        <div role="status" data-testid="qburst-region">
+          {activeQBurst && (
+            <div
+              className="flex animate-pulse items-center gap-2 rounded-full bg-warning/10 px-2.5 py-0.5 ring-1 ring-warning/20 ring-inset motion-reduce:animate-none"
+              data-testid="qburst-indicator"
+            >
+              <span className="text-xs font-bold text-warning">Q-BURST</span>
+              <span className="font-mono text-xs text-text-secondary">
+                {activeQBurst.stationId}
+              </span>
+            </div>
+          )}
+        </div>
+        <StatusChip
+          variant={connected ? 'success' : 'danger'}
+          label={connected ? 'Connected' : 'Disconnected'}
+        />
+        <span className="rounded-full bg-bg-raised px-2.5 py-0.5 text-xs text-text-secondary ring-1 ring-border-strong ring-inset">
+          <span className="font-mono tabular-nums">{stationCount}</span> station
+          {stationCount !== 1 ? 's' : ''}
+        </span>
       </div>
     </header>
   );

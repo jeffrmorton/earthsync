@@ -24,7 +24,7 @@ Stations / Simulators             EarthSync Server                  Web Dashboar
 │ Sierra Nevada     │          │  Redis Stream         │          │ WebGPU/WebGL     │
 │ (mag, 256 Hz)     │──┐      │  Consumer Group       │     ┌──→│  Spectrogram     │
 │                   │  │      │       │               │     │   │                  │
-│ Modra             │  │      │       ▼               │     │   │ uPlot PSD +      │
+│ Modra             │  │      │       ▼               │     │   │ Canvas PSD +      │
 │ (elec, 200 Hz)    │──┼─────→│  Welch PSD (scipy)    │     │   │  Peak Trends     │
 │                   │  │      │  Lorentzian Fit (lmfit)│     │   │                  │
 │ HeartMath         │  │      │  Peak Tracking         │─────┘   │ Station Globe    │
@@ -73,11 +73,11 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 | **Server** | Python 3.13, FastAPI, uvicorn |
 | **DSP** | scipy (Welch PSD, peak detection), lmfit (multi-Lorentzian fitting + Hessian errors), numpy |
 | **Web** | React 19.2, TypeScript 6.0, Vite 8, Tailwind 4.2 |
-| **Visualization** | uPlot, WebGPU/WebGL spectrogram, react-globe.gl |
+| **Visualization** | Canvas 2D (viridis spectrogram + PSD), react-globe.gl |
 | **State** | Jotai, TanStack Query v5 |
 | **Database** | TimescaleDB (PostgreSQL 16) |
 | **Cache** | Redis 7.2 |
-| **Testing** | pytest (412 server + 57 simulator + 70 firmware), Vitest (194 tests, 100% coverage) -- 733 total |
+| **Testing** | pytest (412 server + 57 simulator + 70 firmware), Vitest (300 tests, 100% coverage) -- 839 total |
 | **Linting** | Ruff (Python), Biome 2.4.9 (TypeScript) |
 | **CI** | GitHub Actions |
 
