@@ -83,7 +83,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 | **State** | Jotai, TanStack Query v5 |
 | **Database** | TimescaleDB (PostgreSQL 16) |
 | **Cache** | Redis 7.2 |
-| **Testing** | pytest (519 server unit + 24 integration + 59 simulator + 81 firmware, 100% coverage), Vitest (300 tests, 100% coverage) |
+| **Testing** | pytest (519 server unit + 24 integration + 59 simulator + 81 firmware, 100% coverage), Vitest (278 tests, 100% coverage) |
 | **Linting** | Ruff (Python), Biome 2.4.9 (TypeScript) |
 | **CI** | GitHub Actions |
 
