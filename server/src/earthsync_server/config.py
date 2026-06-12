@@ -4,6 +4,21 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings
 
+# Secrets that ship as compose defaults / common placeholders. Booting with any
+# of these means an operator forgot to set a real secret, so we fail fast.
+_KNOWN_DEFAULT_SECRETS = frozenset(
+    {
+        "change-me-in-production-32chars!",
+        "changeme-in-production",
+        "password",
+        "changeme",
+        "secret",
+        "test-jwt-secret-key",
+        "test-api-ingest-key",
+    }
+)
+_MIN_SECRET_BYTES = 32
+
 
 class Settings(BaseSettings):
     """EarthSync server settings loaded from EARTHSYNC_-prefixed env vars."""
@@ -16,6 +31,9 @@ class Settings(BaseSettings):
     jwt_secret: str  # via EARTHSYNC_JWT_SECRET
     api_ingest_key: str  # via EARTHSYNC_API_INGEST_KEY
     jwt_expiration_hours: int = 1
+    max_ws_clients: int = 100
+    # CIDRs/IPs of trusted reverse proxies allowed to set X-Forwarded-For.
+    trusted_proxies: list[str] = ["127.0.0.1", "::1"]
 
     # --- Redis ---
     redis_host: str = "localhost"
@@ -68,4 +86,32 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     """Return cached settings instance."""
-    return Settings()
+    return Settings()  # type: ignore[call-arg]  # fields populated from env
+
+
+def validate_production_secrets(settings: Settings) -> None:
+    """Reject known-default or too-short secrets before serving traffic.
+
+    Called from the application lifespan (production startup) rather than
+    ``create_app()`` so the in-memory unit-test app can use short fixtures.
+
+    Raises:
+        RuntimeError: if any secret is a known placeholder or shorter than
+            32 bytes.
+    """
+    checks = {
+        "EARTHSYNC_JWT_SECRET": settings.jwt_secret,
+        "EARTHSYNC_API_INGEST_KEY": settings.api_ingest_key,
+        "EARTHSYNC_DB_PASSWORD": settings.db_password,
+    }
+    for name, value in checks.items():
+        if value in _KNOWN_DEFAULT_SECRETS:
+            raise RuntimeError(
+                f"{name} is set to a known default/placeholder value. "
+                "Generate a unique secret (e.g. `openssl rand -hex 32`)."
+            )
+        if len(value.encode("utf-8")) < _MIN_SECRET_BYTES:
+            raise RuntimeError(
+                f"{name} must be at least {_MIN_SECRET_BYTES} bytes long; "
+                "generate one with `openssl rand -hex 32`."
+            )

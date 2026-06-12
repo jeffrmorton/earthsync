@@ -1,6 +1,6 @@
 """Tests for earthsync_station.gps."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -49,11 +49,12 @@ class TestGPSD:
             gpsd.get_time()
 
     def test_get_time_with_valid_fix(self):
-        """When gpsd returns a valid fix, get_time returns that time."""
+        """When gpsd returns a valid 2D/3D fix, get_time returns that time."""
         mock_gps_module = MagicMock()
         mock_gps_module.WATCH_ENABLE = 1
 
         mock_session = MagicMock()
+        mock_session.fix.mode = 3
         mock_session.fix.time = "2026-03-28T12:00:00+00:00"
 
         mock_gps_module.gps.return_value = mock_session
@@ -65,35 +66,103 @@ class TestGPSD:
         assert isinstance(t, datetime)
         assert t.year == 2026
 
-    def test_get_time_no_fix_returns_utc_now(self):
-        """When gpsd has no fix time, get_time returns datetime.now(UTC)."""
+    def test_get_time_no_fix_raises(self):
+        """When gpsd has no fix, get_time raises rather than substituting system time."""
         mock_gps_module = MagicMock()
         mock_gps_module.WATCH_ENABLE = 1
 
         mock_session = MagicMock()
-        mock_session.fix.time = None
-        # Ensure hasattr check for 'time' passes but value is falsy
+        mock_session.fix.mode = 1  # no fix
         mock_session.fix.time = ""
 
         mock_gps_module.gps.return_value = mock_session
 
         gpsd = GPSD()
-        with patch.dict("sys.modules", {"gps": mock_gps_module}):
-            t = gpsd.get_time()
+        with (
+            patch.dict("sys.modules", {"gps": mock_gps_module}),
+            pytest.raises(RuntimeError, match="no GPS fix"),
+        ):
+            gpsd.get_time()
 
-        assert isinstance(t, datetime)
+    def test_get_time_fix_mode_ok_but_no_time_raises(self):
+        """A fix mode without a time value is not considered a valid fix."""
+        mock_gps_module = MagicMock()
+        mock_gps_module.WATCH_ENABLE = 1
 
-    def test_is_synchronized_success(self):
-        """is_synchronized returns True when get_time succeeds."""
+        mock_session = MagicMock()
+        mock_session.fix.mode = 2
+        mock_session.fix.time = ""
+
+        mock_gps_module.gps.return_value = mock_session
+
         gpsd = GPSD()
-        with patch.object(gpsd, "get_time", return_value=datetime.now(UTC)):
+        with (
+            patch.dict("sys.modules", {"gps": mock_gps_module}),
+            pytest.raises(RuntimeError, match="no GPS fix"),
+        ):
+            gpsd.get_time()
+
+    def test_is_synchronized_true_with_fix(self):
+        """is_synchronized returns True only with an actual 2D/3D fix and time."""
+        mock_gps_module = MagicMock()
+        mock_gps_module.WATCH_ENABLE = 1
+
+        mock_session = MagicMock()
+        mock_session.fix.mode = 2
+        mock_session.fix.time = "2026-03-28T12:00:00+00:00"
+        mock_gps_module.gps.return_value = mock_session
+
+        gpsd = GPSD()
+        with patch.dict("sys.modules", {"gps": mock_gps_module}):
             assert gpsd.is_synchronized() is True
 
-    def test_is_synchronized_failure(self):
-        """is_synchronized returns False when get_time raises."""
+    def test_is_synchronized_false_without_fix(self):
+        """is_synchronized returns False when there is no fix (mode < 2)."""
+        mock_gps_module = MagicMock()
+        mock_gps_module.WATCH_ENABLE = 1
+
+        mock_session = MagicMock()
+        mock_session.fix.mode = 0  # only VERSION/SKY reports, no fix yet
+        mock_session.fix.time = ""
+        mock_gps_module.gps.return_value = mock_session
+
         gpsd = GPSD()
-        with patch.object(gpsd, "get_time", side_effect=RuntimeError("no gps")):
+        with patch.dict("sys.modules", {"gps": mock_gps_module}):
             assert gpsd.is_synchronized() is False
+
+    def test_is_synchronized_false_on_import_error(self):
+        """is_synchronized returns False when the gps module is unavailable."""
+        gpsd = GPSD()
+        with patch.dict("sys.modules", {"gps": None}):
+            assert gpsd.is_synchronized() is False
+
+    def test_is_synchronized_false_on_session_error(self):
+        """is_synchronized returns False when session.next() raises."""
+        mock_gps_module = MagicMock()
+        mock_gps_module.WATCH_ENABLE = 1
+
+        mock_session = MagicMock()
+        mock_session.next.side_effect = OSError("gpsd connection lost")
+        mock_gps_module.gps.return_value = mock_session
+
+        gpsd = GPSD()
+        with patch.dict("sys.modules", {"gps": mock_gps_module}):
+            assert gpsd.is_synchronized() is False
+
+    def test_has_fix_false_without_session(self):
+        """_has_fix returns False when no session has been opened."""
+        gpsd = GPSD()
+        assert gpsd._has_fix() is False
+
+    def test_has_fix_false_when_fix_attr_missing(self):
+        """_has_fix returns False when the session exposes no fix object."""
+        gpsd = GPSD()
+
+        class _NoFix:
+            fix = None
+
+        gpsd._session = _NoFix()
+        assert gpsd._has_fix() is False
 
     def test_close_with_session(self):
         """close() closes the session and sets it to None."""
@@ -117,6 +186,7 @@ class TestGPSD:
         mock_gps_module.WATCH_ENABLE = 1
 
         mock_session = MagicMock()
+        mock_session.fix.mode = 3
         mock_session.fix.time = "2026-03-28T12:00:00+00:00"
         mock_gps_module.gps.return_value = mock_session
 

@@ -14,6 +14,23 @@ import structlog
 logger = structlog.get_logger()
 
 
+def _quality_summary(station_id: str, record: dict) -> dict:
+    """Build a quality summary from a stored spectrogram record.
+
+    Uses the quality fields the DSP pipeline already computes
+    (``quality_flags`` and ``noise_floor``). Status is ``ok`` when there are
+    no quality flags, otherwise ``degraded``.
+    """
+    flags = record.get("quality_flags", [])
+    return {
+        "station_id": station_id,
+        "status": "ok" if not flags else "degraded",
+        "quality_flags": flags,
+        "noise_floor": record.get("noise_floor"),
+        "last_update": record.get("timestamp_ms"),
+    }
+
+
 class BaseStore(ABC):
     """Abstract data store interface used by route handlers."""
 
@@ -79,7 +96,6 @@ class MemoryStore(BaseStore):
         self._spectrograms: dict[str, list[dict]] = defaultdict(list)
         self._peaks: dict[str, list[dict]] = defaultdict(list)
         self._calibrations: dict[str, dict] = {}
-        self._quality: dict[str, dict] = {}
         self._qbursts: list[dict] = []
         self._cross_validations: list[dict] = []
 
@@ -139,7 +155,10 @@ class MemoryStore(BaseStore):
         return self._calibrations.get(station_id)
 
     async def get_quality(self, station_id: str) -> dict:
-        return self._quality.get(station_id, {"station_id": station_id, "status": "no_data"})
+        specs = self._spectrograms.get(station_id, [])
+        if not specs:
+            return {"station_id": station_id, "status": "no_data"}
+        return _quality_summary(station_id, specs[-1])
 
     async def get_stations(self) -> list[dict]:
         """Get all known station IDs with their latest locations."""
@@ -211,7 +230,6 @@ class MemoryStore(BaseStore):
         self._spectrograms.clear()
         self._peaks.clear()
         self._calibrations.clear()
-        self._quality.clear()
         self._qbursts.clear()
         self._cross_validations.clear()
 
@@ -343,7 +361,7 @@ class DatabaseStore(BaseStore):
         if not row:
             return {"station_id": station_id, "status": "no_data"}
         data = json.loads(row["spectrogram_data"])
-        return data.get("quality", {"station_id": station_id, "status": "ok"})
+        return _quality_summary(station_id, data)
 
     async def get_stations(self) -> list[dict]:
         rows = await self._pool.fetch(

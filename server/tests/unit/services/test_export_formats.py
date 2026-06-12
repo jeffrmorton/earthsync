@@ -161,6 +161,20 @@ class TestExportSpectraCsv:
         lines = result.strip().split("\n")
         assert len(lines) == 1
 
+    def test_spectra_csv_header_matches_data_length(self):
+        """Header column count matches the actual spectrum length, not a constant."""
+        spectrum = [float(i) for i in range(551)]  # non-default grid
+        spectrograms = [{"timestamp_ms": 1, "station_id": "s", "spectrogram": spectrum}]
+        result = export_spectra_csv(spectrograms)
+        reader = csv.reader(io.StringIO(result))
+        header = next(reader)
+        row = next(reader)
+        # 2 metadata + 551 frequency bins, header and row column counts align.
+        assert len(header) == 553
+        assert len(row) == 553
+        assert header[2] == "0.00Hz"
+        assert header[-1] == "55.00Hz"  # max_hz spacing recomputed for 551 points
+
     def test_spectra_csv_single_record(self):
         """Single spectrogram record produces one data row."""
         spectrum = [float(i) * 0.001 for i in range(1101)]

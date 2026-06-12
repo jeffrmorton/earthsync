@@ -10,9 +10,5 @@
   "reportUnknownVariableType": false,
   "reportUnknownParameterType": false,
   "reportOptionalMemberAccess": true,
-  "reportOptionalSubscript": true,
-  "reportAttributeAccessIssue": "warning",
-  "reportCallIssue": "warning",
-  "reportArgumentType": "warning",
-  "reportInvalidTypeForm": false
+  "reportOptionalSubscript": true
 }

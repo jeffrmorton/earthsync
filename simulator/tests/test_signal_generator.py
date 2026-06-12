@@ -230,6 +230,41 @@ class TestGenerateSR:
         peak_normal = np.max(np.abs(normal_result["samples"]))
         assert peak_burst > peak_normal
 
+    def test_qburst_decay_metadata_is_truthful(self):
+        """The injected burst uses the decay time reported in metadata.
+
+        Previously each injected mode redrew its own tau, so the reported
+        qburst_decay_time_s never matched the signal. After the fix the single
+        metadata decay constant is used for every injected mode, which means the
+        0.1-0.5 uniform draw happens exactly once per burst.
+        """
+        profile = create_profile("sierra_nevada")
+
+        class _TrackingRng:
+            """Proxy that records 0.1-0.5 uniform draws but defers to the real rng."""
+
+            def __init__(self, inner):
+                self._inner = inner
+                self.decay_draws: list[tuple] = []
+
+            def uniform(self, *args, **kwargs):
+                if args == (0.1, 0.5):
+                    self.decay_draws.append(args)
+                return self._inner.uniform(*args, **kwargs)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        for seed in range(2000):
+            tracker = _TrackingRng(np.random.default_rng(seed))
+            result = generate_sr_time_domain(profile, 5.0, rng=tracker)
+            if result["metadata"]["qburst_injected"]:
+                # Exactly one decay-time draw, used for both injected modes.
+                assert len(tracker.decay_draws) == 1
+                assert 0.1 <= result["metadata"]["qburst_decay_time_s"] <= 0.5
+                return
+        pytest.fail("No Q-burst triggered in 2000 seeds")
+
     def test_heartmath_60hz_mains(self):
         """HeartMath profile should inject 60 Hz mains, not 50 Hz."""
         profile = create_profile("heartmath")

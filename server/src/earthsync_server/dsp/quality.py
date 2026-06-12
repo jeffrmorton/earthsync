@@ -20,6 +20,7 @@ def validate_time_domain(
     samples: np.ndarray,
     sample_rate_hz: int,
     segment_duration_s: float,
+    clipping_threshold_fraction: float = 0.995,
 ) -> TimeDomainQuality:
     """Validate time-domain samples for common acquisition errors.
 
@@ -31,6 +32,9 @@ def validate_time_domain(
         samples: Raw time-domain signal array.
         sample_rate_hz: Sampling frequency in Hz.
         segment_duration_s: Expected segment duration in seconds.
+        clipping_threshold_fraction: Fraction of the value range (0-1) at
+            which a sample is considered rail-clamped; the clipping margin is
+            ``1 - clipping_threshold_fraction``. Default 0.995 (0.5% margin).
 
     Returns:
         TimeDomainQuality with is_usable flag and list of issue flags.
@@ -79,7 +83,7 @@ def validate_time_domain(
         value_range = smax - smin
 
         if value_range > 0:
-            margin = 0.005 * value_range
+            margin = (1.0 - clipping_threshold_fraction) * value_range
             low_threshold = smin + margin
             high_threshold = smax - margin
             clipped = int(

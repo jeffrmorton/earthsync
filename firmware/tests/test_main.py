@@ -1,7 +1,7 @@
 """Tests for earthsync_station.main (Station class)."""
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from earthsync_station.adc import MockADC
@@ -148,3 +148,161 @@ class TestStationRun:
         assert call_count >= 2
         # upload should never have been called since read_samples always fails
         uploader.upload.assert_not_called()
+
+
+class TestStationPacing:
+    @pytest.mark.asyncio
+    async def test_run_sleeps_only_for_remaining_segment_time(self, settings, monkeypatch):
+        """Sleep is paced by elapsed time, not a full extra segment duration."""
+        from earthsync_station.main import Station
+
+        adc = MagicMock()
+        adc.configure = MagicMock()
+        adc.read_samples = MagicMock(return_value=__import__("numpy").zeros(10))
+        gps = MockGPS()
+        uploader = MagicMock(spec=Uploader)
+        uploader.upload = AsyncMock(return_value=True)
+
+        station = Station(adc, gps, uploader, config=settings)
+
+        sleeps: list[float] = []
+        real_sleep = asyncio.sleep
+
+        async def recording_sleep(seconds):
+            sleeps.append(seconds)
+            station.stop()
+            await real_sleep(0)
+
+        monkeypatch.setattr("earthsync_station.main.asyncio.sleep", recording_sleep)
+        await station.run()
+
+        assert sleeps
+        # segment_duration_s is 0.1; the paced sleep must be <= that (elapsed is
+        # subtracted), never a full extra 0.1 on top of acquisition.
+        assert sleeps[0] <= settings.segment_duration_s
+
+
+class TestMainEntrypoint:
+    def test_main_runs_station(self, monkeypatch):
+        """main() wires hardware, configures logging, and runs the station loop."""
+        import earthsync_station.main as main_mod
+
+        monkeypatch.setenv("EARTHSYNC_STATION_STATION_ID", "entry-station")
+        monkeypatch.setenv("EARTHSYNC_STATION_API_KEY", "entry-key")
+        monkeypatch.setenv("EARTHSYNC_STATION_ADC_TYPE", "mock")
+        monkeypatch.setenv("EARTHSYNC_STATION_GPS_ENABLED", "false")
+        from earthsync_station.config import get_settings
+
+        get_settings.cache_clear()
+
+        ran = {"called": False}
+
+        async def fake_run(self):
+            ran["called"] = True
+
+        monkeypatch.setattr(main_mod.Station, "run", fake_run)
+        main_mod.main()
+        assert ran["called"] is True
+        get_settings.cache_clear()
+
+    def test_main_handles_keyboard_interrupt(self, monkeypatch):
+        """A KeyboardInterrupt during the run stops the station cleanly."""
+        import earthsync_station.main as main_mod
+
+        monkeypatch.setenv("EARTHSYNC_STATION_STATION_ID", "kb-station")
+        monkeypatch.setenv("EARTHSYNC_STATION_API_KEY", "kb-key")
+        monkeypatch.setenv("EARTHSYNC_STATION_ADC_TYPE", "mock")
+        monkeypatch.setenv("EARTHSYNC_STATION_GPS_ENABLED", "false")
+        from earthsync_station.config import get_settings
+
+        get_settings.cache_clear()
+
+        stopped = {"called": False}
+
+        def fake_stop(self):
+            stopped["called"] = True
+
+        def raise_kbi(coro):
+            coro.close()  # avoid "coroutine never awaited" warning
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(main_mod.Station, "stop", fake_stop)
+        monkeypatch.setattr(main_mod.asyncio, "run", raise_kbi)
+        main_mod.main()
+        assert stopped["called"] is True
+        get_settings.cache_clear()
+
+    def test_dunder_main_guard(self, monkeypatch):
+        """Cover the ``if __name__ == '__main__': main()`` guard line."""
+        import runpy
+
+        monkeypatch.setenv("EARTHSYNC_STATION_STATION_ID", "guard-station")
+        monkeypatch.setenv("EARTHSYNC_STATION_API_KEY", "guard-key")
+        monkeypatch.setenv("EARTHSYNC_STATION_ADC_TYPE", "mock")
+        monkeypatch.setenv("EARTHSYNC_STATION_GPS_ENABLED", "false")
+        from earthsync_station.config import get_settings
+
+        get_settings.cache_clear()
+        with patch("asyncio.run"):
+            runpy.run_module("earthsync_station.main", run_name="__main__", alter_sys=False)
+        get_settings.cache_clear()
+
+    def test_run_registers_signal_handlers(self, monkeypatch):
+        """_run installs SIGINT/SIGTERM handlers that stop the station."""
+        import signal as signal_mod
+
+        import earthsync_station.main as main_mod
+
+        monkeypatch.setenv("EARTHSYNC_STATION_STATION_ID", "sig-station")
+        monkeypatch.setenv("EARTHSYNC_STATION_API_KEY", "sig-key")
+        settings = StationSettings()
+        station = Station(MockADC(), MockGPS(), MagicMock(spec=Uploader), config=settings)
+        station.run = AsyncMock()  # type: ignore[method-assign]
+
+        registered = []
+
+        class _Loop:
+            def add_signal_handler(self, sig, handler):
+                registered.append(sig)
+
+            def time(self):
+                return 0.0
+
+        def _fake_loop():
+            return _Loop()
+
+        monkeypatch.setattr(main_mod.asyncio, "get_running_loop", _fake_loop)
+        asyncio.run(main_mod._run(station))
+
+        assert signal_mod.SIGINT in registered
+        assert signal_mod.SIGTERM in registered
+
+    def test_main_uses_gpsd_when_enabled(self, monkeypatch):
+        """When gps_enabled, main() constructs a GPSD (not MockGPS)."""
+        import earthsync_station.main as main_mod
+        from earthsync_station.gps import GPSD
+
+        monkeypatch.setenv("EARTHSYNC_STATION_STATION_ID", "gps-station")
+        monkeypatch.setenv("EARTHSYNC_STATION_API_KEY", "gps-key")
+        monkeypatch.setenv("EARTHSYNC_STATION_ADC_TYPE", "mock")
+        monkeypatch.setenv("EARTHSYNC_STATION_GPS_ENABLED", "true")
+        from earthsync_station.config import get_settings
+
+        get_settings.cache_clear()
+
+        captured = {}
+
+        original_init = main_mod.Station.__init__
+
+        def capturing_init(self, adc, gps, uploader, config=None):
+            captured["gps"] = gps
+            original_init(self, adc, gps, uploader, config=config)
+
+        async def fake_run(self):
+            pass
+
+        monkeypatch.setattr(main_mod.Station, "__init__", capturing_init)
+        monkeypatch.setattr(main_mod.Station, "run", fake_run)
+        main_mod.main()
+        assert isinstance(captured["gps"], GPSD)
+        get_settings.cache_clear()

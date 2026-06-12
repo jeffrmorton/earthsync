@@ -297,6 +297,51 @@ class TestComputeMultitaperPSD:
 
         assert mt_var < welch_var
 
+    def test_multitaper_odd_length_doubles_last_bin(self):
+        """For odd-length segments the last rfft bin is a regular bin and is doubled.
+
+        With odd n there is no Nyquist bin, so the one-sided convention (scipy's)
+        doubles every bin except DC. The previous code left the last bin
+        un-doubled, producing a 2x power error at the top of the band.
+        """
+        fs = 101
+        n = 101  # odd
+        rng = np.random.default_rng(7)
+        signal = rng.standard_normal(n)
+
+        result = compute_multitaper_psd(signal, fs, n_tapers=1)
+
+        # Reconstruct the single-taper one-sided PSD without any doubling.
+        from scipy.signal.windows import dpss
+
+        taper = dpss(n, NW=min(3.0, (n - 1) / 2.0), Kmax=1)
+        fft_vals = np.fft.rfft(signal * taper)
+        raw = np.ravel(np.abs(fft_vals) ** 2 / fs)
+
+        # The last bin must be doubled (regular bin for odd n).
+        assert result.psd[-1] == pytest.approx(2.0 * raw[-1], rel=1e-6)
+        # DC bin is never doubled.
+        assert result.psd[0] == pytest.approx(raw[0], rel=1e-6)
+
+    def test_multitaper_even_length_excludes_nyquist_from_doubling(self):
+        """For even-length segments the Nyquist (last) bin is NOT doubled."""
+        fs = 100
+        n = 100  # even
+        rng = np.random.default_rng(7)
+        signal = rng.standard_normal(n)
+
+        result = compute_multitaper_psd(signal, fs, n_tapers=1)
+
+        from scipy.signal.windows import dpss
+
+        taper = dpss(n, NW=min(3.0, (n - 1) / 2.0), Kmax=1)
+        fft_vals = np.fft.rfft(signal * taper)
+        raw = np.ravel(np.abs(fft_vals) ** 2 / fs)
+
+        # Nyquist bin un-doubled; an interior bin doubled.
+        assert result.psd[-1] == pytest.approx(raw[-1], rel=1e-6)
+        assert result.psd[1] == pytest.approx(2.0 * raw[1], rel=1e-6)
+
     def test_multitaper_nw_affects_bandwidth(self):
         """Higher NW produces smoother spectrum (lower normalized variance)."""
         rng = np.random.default_rng(42)

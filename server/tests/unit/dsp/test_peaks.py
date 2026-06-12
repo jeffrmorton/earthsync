@@ -231,6 +231,12 @@ class TestComputeFwhm:
         """PSD with fewer than 3 points returns None."""
         assert compute_fwhm(np.array([1.0, 2.0]), np.array([0.0, 1.0]), 1) is None
 
+    def test_compute_fwhm_nonpositive_width_returns_none(self):
+        """A non-positive computed width (e.g. descending freq axis) returns None."""
+        psd = np.array([0.0, 100.0, 0.0])
+        freqs = np.array([2.0, 1.0, 0.0])  # descending -> right_freq < left_freq
+        assert compute_fwhm(psd, freqs, 1) is None
+
     def test_compute_fwhm_negative_index(self):
         """Negative peak index returns None."""
         freqs = np.linspace(0.0, 10.0, 100)

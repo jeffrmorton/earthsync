@@ -35,6 +35,9 @@ dev = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = [
+    "integration: tests requiring live external services (Redis/Postgres/Docker)",
+]
 
 [build-system]
 requires = ["hatchling"]

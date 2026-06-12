@@ -57,6 +57,12 @@ See [`hardware/REQUIREMENTS.md`](hardware/REQUIREMENTS.md) for the complete buil
 git clone https://github.com/jeffrmorton/earthsync.git
 cd earthsync
 
+# Create a .env with strong secrets (compose fails fast if these are unset).
+cp .env.example .env
+for v in JWT_SECRET API_INGEST_KEY DB_PASSWORD REDIS_PASSWORD; do
+  printf '%s=%s\n' "$v" "$(openssl rand -hex 32)" >> .env
+done
+
 # Production: server + database + cache + web dashboard
 docker compose up --build -d
 
@@ -77,7 +83,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 | **State** | Jotai, TanStack Query v5 |
 | **Database** | TimescaleDB (PostgreSQL 16) |
 | **Cache** | Redis 7.2 |
-| **Testing** | pytest (412 server + 57 simulator + 70 firmware), Vitest (300 tests, 100% coverage) -- 839 total |
+| **Testing** | pytest (519 server unit + 24 integration + 59 simulator + 81 firmware, 100% coverage), Vitest (300 tests, 100% coverage) |
 | **Linting** | Ruff (Python), Biome 2.4.9 (TypeScript) |
 | **CI** | GitHub Actions |
 

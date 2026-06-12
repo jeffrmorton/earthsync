@@ -92,3 +92,25 @@ async def test_login_missing_user(client):
     )
     assert resp.status_code == 401
     assert "Invalid credentials" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_login_unknown_user_still_verifies_dummy_hash(client, monkeypatch):
+    """Unknown usernames trigger a dummy Argon2 verify to avoid timing enumeration."""
+    import earthsync_server.routes.auth as auth_module
+
+    calls = {"n": 0}
+    real_verify = auth_module.ph.verify
+
+    def counting_verify(password, hashed):
+        calls["n"] += 1
+        return real_verify(password, hashed)
+
+    monkeypatch.setattr(auth_module.ph, "verify", counting_verify)
+    resp = await client.post(
+        "/api/auth/login",
+        json={"username": "ghost", "password": "securepass123"},
+    )
+    assert resp.status_code == 401
+    # The dummy verify must have run for the unknown user.
+    assert calls["n"] == 1

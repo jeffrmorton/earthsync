@@ -99,6 +99,30 @@ async def test_peaks_by_range(client):
 
 
 @pytest.mark.asyncio
+async def test_history_range_invalid_time_returns_empty(client):
+    """Unparseable start/end time yields an empty list, not a 500."""
+    resp = await client.get(
+        "/api/history/range",
+        params={"start_time": "not-a-date", "end_time": "2025-01-02T00:00:00Z"},
+        headers=_auth_header(),
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+@pytest.mark.asyncio
+async def test_peaks_range_invalid_time_returns_empty(client):
+    """Unparseable start/end time yields an empty list, not a 500."""
+    resp = await client.get(
+        "/api/history/peaks/range",
+        params={"start_time": "not-a-date", "end_time": "2025-01-02T00:00:00Z"},
+        headers=_auth_header(),
+    )
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+@pytest.mark.asyncio
 async def test_history_requires_jwt(client):
     resp = await client.get("/api/history/hours/24")
     assert resp.status_code == 422

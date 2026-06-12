@@ -21,4 +21,10 @@ ignore = ["S101", "PLR2004", "TRY003"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-testpaths = ["tests"]
+testpaths = ["server/tests", "simulator/tests", "firmware/tests"]
+# importlib mode avoids the duplicate top-level `tests` package collision when
+# collecting all three workspace members from the repo root in one run.
+addopts = "--import-mode=importlib"
+markers = [
+    "integration: tests requiring live external services (Redis/Postgres/Docker)",
+]

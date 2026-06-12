@@ -1,5 +1,6 @@
 """Authentication dependencies for FastAPI route handlers."""
 
+import hmac
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
@@ -44,7 +45,7 @@ async def require_api_key(
 
     Raises 403 on mismatch, 422 on missing header.
     """
-    if x_api_key != settings.api_ingest_key:
+    if not hmac.compare_digest(x_api_key, settings.api_ingest_key):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid API key",
