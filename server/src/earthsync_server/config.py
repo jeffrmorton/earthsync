@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     jwt_secret: str  # via EARTHSYNC_JWT_SECRET
     api_ingest_key: str  # via EARTHSYNC_API_INGEST_KEY
+    # Optional per-station ingest keys as a {station_id: api_key} map (set via
+    # EARTHSYNC_STATION_API_KEYS as a JSON object). When non-empty, a request
+    # authenticated with one of these keys is bound to that station_id and may
+    # only ingest/calibrate that station. The shared ``api_ingest_key`` remains a
+    # backward-compatible fallback that is not bound to any station.
+    station_api_keys: dict[str, str] = {}
     jwt_expiration_hours: int = 1
     max_ws_clients: int = 100
     # CIDRs/IPs of trusted reverse proxies allowed to set X-Forwarded-For.
@@ -78,6 +84,7 @@ class Settings(BaseSettings):
     redis_peak_retention_hours: int = 72
     cleanup_interval_s: int = 3600
     cross_validation_interval_s: int = 3600
+    qburst_correlation_interval_s: int = 60
 
     # --- Spectral ---
     spectral_buffer_size: int = 12

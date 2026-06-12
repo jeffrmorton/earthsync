@@ -1,10 +1,9 @@
 """Detector calibration endpoints."""
 
-from typing import Any
+from fastapi import APIRouter, Depends, Request
 
-from fastapi import APIRouter, Body, Depends, Request
-
-from earthsync_server.middleware.auth import require_api_key, require_jwt
+from earthsync_server.middleware.auth import enforce_station_match, require_api_key, require_jwt
+from earthsync_server.models import CalibrationData
 
 router = APIRouter()
 
@@ -13,12 +12,18 @@ router = APIRouter()
 async def update_calibration(
     station_id: str,
     request: Request,
-    body: dict[str, Any] = Body(...),  # noqa: B008
-    _api_key: str = Depends(require_api_key),
+    body: CalibrationData,
+    authenticated_station: str | None = Depends(require_api_key),
 ) -> dict:
-    """Upload or update calibration data for a station."""
+    """Upload or update calibration data for a station.
+
+    The payload is validated against :class:`CalibrationData` (bounded fields,
+    no extra keys). When authenticated with a per-station key, the path
+    ``station_id`` must match the key's bound station (anti-spoofing).
+    """
+    enforce_station_match(authenticated_station, station_id)
     store = request.app.state.store
-    await store.set_calibration(station_id, body)
+    await store.set_calibration(station_id, body.model_dump(exclude_none=True))
     return {"station_id": station_id, "status": "updated"}
 
 

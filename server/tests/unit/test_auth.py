@@ -133,17 +133,60 @@ class TestRequireJwtDependency:
 
 
 class TestRequireApiKeyDependency:
-    async def test_valid_api_key(self, mock_settings):
+    async def test_shared_key_returns_none_station(self, mock_settings):
+        """The shared ingest key is not bound to a station (None identity)."""
+        mock_settings.station_api_keys = {}
         result = await require_api_key(x_api_key="my-ingest-key", settings=mock_settings)
-        assert result == "my-ingest-key"
+        assert result is None
 
     async def test_wrong_api_key_raises_403(self, mock_settings):
+        mock_settings.station_api_keys = {}
         with pytest.raises(HTTPException) as exc_info:
             await require_api_key(x_api_key="wrong-key", settings=mock_settings)
         assert exc_info.value.status_code == 403
         assert "Invalid API key" in exc_info.value.detail
 
     async def test_empty_api_key_raises_403(self, mock_settings):
+        mock_settings.station_api_keys = {}
         with pytest.raises(HTTPException) as exc_info:
             await require_api_key(x_api_key="", settings=mock_settings)
         assert exc_info.value.status_code == 403
+
+    async def test_per_station_key_resolves_to_station(self, mock_settings):
+        """A per-station key resolves to its bound station identity."""
+        mock_settings.station_api_keys = {"det-A": "key-a", "det-B": "key-b"}
+        result = await require_api_key(x_api_key="key-b", settings=mock_settings)
+        assert result == "det-B"
+
+    async def test_per_station_unknown_key_falls_back_to_shared(self, mock_settings):
+        """When a per-station map is set, the shared key still works (migration)."""
+        mock_settings.station_api_keys = {"det-A": "key-a"}
+        result = await require_api_key(x_api_key="my-ingest-key", settings=mock_settings)
+        assert result is None
+
+    async def test_per_station_invalid_key_raises_403(self, mock_settings):
+        mock_settings.station_api_keys = {"det-A": "key-a"}
+        with pytest.raises(HTTPException) as exc_info:
+            await require_api_key(x_api_key="not-a-key", settings=mock_settings)
+        assert exc_info.value.status_code == 403
+
+
+class TestEnforceStationMatch:
+    def test_shared_key_allows_any_station(self):
+        from earthsync_server.middleware.auth import enforce_station_match
+
+        # None identity (shared key) -> no binding, any station allowed.
+        enforce_station_match(None, "det-anything")
+
+    def test_matching_station_allowed(self):
+        from earthsync_server.middleware.auth import enforce_station_match
+
+        enforce_station_match("det-A", "det-A")
+
+    def test_mismatched_station_raises_403(self):
+        from earthsync_server.middleware.auth import enforce_station_match
+
+        with pytest.raises(HTTPException) as exc_info:
+            enforce_station_match("det-A", "det-B")
+        assert exc_info.value.status_code == 403
+        assert "station" in exc_info.value.detail.lower()

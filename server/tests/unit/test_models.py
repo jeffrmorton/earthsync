@@ -1,7 +1,7 @@
 """Tests for Pydantic model validation bounds."""
 
 import pytest
-from earthsync_server.models import MAX_INGEST_SAMPLES, IngestRequest
+from earthsync_server.models import MAX_INGEST_SAMPLES, CalibrationData, IngestRequest
 from pydantic import ValidationError
 
 
@@ -31,3 +31,25 @@ def test_samples_over_cap_rejected():
 def test_max_ingest_samples_covers_worst_case():
     """The cap must still admit the largest legitimate request (10kHz * 600s)."""
     assert MAX_INGEST_SAMPLES >= 10_000 * 600
+
+
+def test_calibration_data_accepts_known_fields():
+    cal = CalibrationData(gain=1.02, offset=0.1, sensor_type="induction_coil")
+    assert cal.gain == 1.02
+    assert cal.offset == 0.1
+    assert cal.sensor_type == "induction_coil"
+
+
+def test_calibration_data_rejects_extra_keys():
+    with pytest.raises(ValidationError):
+        CalibrationData(gain=1.0, bogus_field=123)
+
+
+def test_calibration_data_caps_transfer_function_length():
+    with pytest.raises(ValidationError):
+        CalibrationData(transfer_function=[0.0] * 4097)
+
+
+def test_calibration_data_caps_notes_length():
+    with pytest.raises(ValidationError):
+        CalibrationData(notes="x" * 1025)
