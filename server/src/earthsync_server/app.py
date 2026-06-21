@@ -5,6 +5,7 @@ import contextlib
 import json
 import time
 from contextlib import asynccontextmanager
+from typing import Any
 
 import redis.asyncio as aioredis
 import structlog
@@ -125,7 +126,10 @@ async def lifespan(app: FastAPI):  # noqa: PLR0915
     async def consume_stream():
         while True:
             try:
-                messages = await redis_client.xreadgroup(
+                # redis-py's async stubs type the XREADGROUP response loosely
+                # (the entries element is seen as possibly non-iterable), so the
+                # dynamic stream payload is annotated explicitly.
+                messages: Any = await redis_client.xreadgroup(
                     "earthsync_group",
                     "server-1",
                     {"spectrogram_stream": ">"},
