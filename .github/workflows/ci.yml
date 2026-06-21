@@ -56,13 +56,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      # Sync every workspace member, then run pyright from the repo root so the
-      # root pyrightconfig.json (server/src, simulator/src, firmware/src) applies.
-      - run: |
-          uv sync --dev
-          cd server && uv sync --dev
-          cd ../simulator && uv sync --dev
-          cd ../firmware && uv sync --dev
+      # Sync every workspace member into the single root venv (a sequential
+      # per-member `uv sync` prunes earlier members' deps), then run pyright
+      # from the repo root so the root pyrightconfig.json applies.
+      - run: uv sync --all-packages --dev
       - run: uv run pyright
 
   typecheck-web:

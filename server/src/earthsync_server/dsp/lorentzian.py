@@ -15,7 +15,7 @@ References:
     Atmospheric Electrodynamics, Vol. 1.
 """
 
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 from lmfit import Parameters, minimize
@@ -135,15 +135,12 @@ def fit_lorentzians(
     # Run Levenberg-Marquardt fit
     try:
         # lmfit sets params/success/stderr dynamically and ships no type stubs.
-        result = cast(
-            "Any",
-            minimize(
-                _residuals,
-                params,
-                args=(freqs, psd, n_modes),
-                method="leastsq",
-                max_nfev=max_iterations,
-            ),
+        result: Any = minimize(
+            _residuals,
+            params,
+            args=(freqs, psd, n_modes),
+            method="leastsq",
+            max_nfev=max_iterations,
         )
     except Exception:
         # Fit failed entirely -- return unconverged result
@@ -225,15 +222,12 @@ def _fit_background_only(
         return data - model
 
     try:
-        result = cast(
-            "Any",
-            minimize(
-                bg_residuals,
-                params,
-                args=(freqs, psd),
-                method="leastsq",
-                max_nfev=max_iterations,
-            ),
+        result: Any = minimize(
+            bg_residuals,
+            params,
+            args=(freqs, psd),
+            method="leastsq",
+            max_nfev=max_iterations,
         )
         background = {
             "slope": float(result.params["slope"].value),
